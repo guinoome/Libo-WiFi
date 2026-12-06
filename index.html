@@ -929,8 +929,8 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
 
 <link rel="stylesheet" href="./resources/remaster-rev37.css?v=3.7.6" data-fdg-remaster="rev37">
 <link rel="stylesheet" href="./resources/solar-design.css?v=2.0.0" data-fdg-design="solar">
-<link rel="stylesheet" href="./resources/rooftop-designer.css?v=1.0.0" data-fdg-roof="designer">
-<link rel="stylesheet" href="./resources/quote-studio.css?v=1.0.0" data-fdg-quote="studio">
+<link rel="stylesheet" href="./resources/rooftop-designer.css?v=1.1.0" data-fdg-roof="designer">
+<link rel="stylesheet" href="./resources/quote-studio.css?v=1.1.0" data-fdg-quote="studio">
 </head>
 <body class="">
 
@@ -7022,6 +7022,9 @@ async function generatePDFQuote() {
   });
 
   // === A4 FORMAT (matches Internal JO style: 9mm 11mm margin, header at top, sectional layout) ===
+  // Rooftop Designer: roof layout page (empty when no roof design has panels)
+  let roofPdfHTML = '';
+  try { if (window.FDGRoof && typeof window.FDGRoof.pdfSection === 'function') roofPdfHTML = await window.FDGRoof.pdfSection(); } catch (e) { roofPdfHTML = ''; }
   let html = `<!DOCTYPE html>
 <html><head>
 <meta charset="utf-8"/>
@@ -7382,6 +7385,23 @@ async function generatePDFQuote() {
 
       <div class="footer-line">${clientContactFooterHTML(refNo)}</div>
     </div>
+
+    ${roofPdfHTML ? `<!-- ━━━ ROOF LAYOUT (Rooftop Designer) ━━━ -->
+    <div class="pg">
+      <div class="pg-header">
+        <div><div class="pg-logo">FDG<span>SOLAR</span><small class="pg-logo-suffix"> VISAYAS</small></div><div class="pg-tag">Your Roof &amp; Panel Layout</div></div>
+        <div class="pg-meta">
+          <span class="pg-badge">CLIENT PROPOSAL</span><br/>
+          <strong>${refNo}</strong>
+          ${escapeHtml(clientName)}<br/>
+          Issued: ${today}<br/>
+          Valid Until: ${validUntil}
+        </div>
+      </div>
+      ${roofPdfHTML}
+      <div class="footer-line">${clientContactFooterHTML(refNo)}</div>
+    </div>
+    ` : ''}
 
     <!-- ━━━ PAGE 3: GENERATION FORECAST + CASHFLOW ━━━ -->
     <div class="pg">
@@ -9266,6 +9286,6 @@ async function clearAllSLDPhotos() {
 
 <script defer src="./resources/solar-design.js?v=2.0.0" data-fdg-design="solar"></script>
 <script defer src="./resources/remaster-rev37.js?v=3.7.6" data-fdg-remaster="rev37"></script>
-<script defer src="./resources/rooftop-designer.js?v=1.0.0" data-fdg-roof="designer"></script>
-<script defer src="./resources/quote-studio.js?v=1.0.0" data-fdg-quote="studio"></script>
+<script defer src="./resources/rooftop-designer.js?v=1.1.0" data-fdg-roof="designer"></script>
+<script defer src="./resources/quote-studio.js?v=1.1.0" data-fdg-quote="studio"></script>
 </body></html>

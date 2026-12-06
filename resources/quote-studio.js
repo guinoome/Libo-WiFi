@@ -212,7 +212,8 @@ function renderRoof(roof,d){
   var match=roof.panels===d.qty;
   box.querySelector('.qs-roof-info').innerHTML=
     '<div class="qs-roof-stats"><div><span>On roof</span><b>'+roof.panels+'</b></div><div><span>In quote</span><b class="'+(match?'good':'warn')+'">'+d.qty+'</b></div><div><span>Capacity</span><b>'+roof.capacity+'</b></div><div><span>Yield</span><b>'+(roof.panels?Math.round(roof.factor*100)+'%':'—')+'</b></div></div>'+
-    (roof.panels && !match ? '<button type="button" class="qs-btn" data-q-act="use-roof">Use '+roof.panels+' panels from the roof</button>' : (roof.panels ? '<p class="qs-good">✓ Quote and roof layout agree.</p>' : ''));
+    (roof.panels && !match ? '<button type="button" class="qs-btn" data-q-act="use-roof">Use '+roof.panels+' panels from the roof</button>' : (roof.panels ? '<p class="qs-good">✓ Quote and roof layout agree.</p>' : ''))+
+    (roof.panels ? '<p class="qs-muted qs-pdfnote">📑 The PDF quote includes a “Your Roof Layout” page with this image.</p>' : '');
 }
 function setChip(k,v,sub){ var el=root.querySelector('[data-q-chip="'+k+'"]'); if(!el) return; el.querySelector('b').textContent=v; el.querySelector('i').textContent=sub||''; }
 
@@ -263,7 +264,7 @@ function init(){
   render(true);
   setInterval(tick,700);
   if(window.FDGRoof && window.FDGRoof.onChange) window.FDGRoof.onChange(schedule);
-  new MutationObserver(function(){ if(view.classList.contains('active')){ render(true); } else if(bar){ bar.classList.remove('show'); } }).observe(view,{attributes:true,attributeFilter:['class']});
+  new MutationObserver(function(){ if(view.classList.contains('active')){ render(true); if(window.FDGRoof && window.FDGRoof.warm) window.FDGRoof.warm(); } else if(bar){ bar.classList.remove('show'); } }).observe(view,{attributes:true,attributeFilter:['class']});
 }
 window.FDGQuoteStudio={version:'1.0.0', refresh:function(){ render(true); }};
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ setTimeout(init,0); }); else setTimeout(init,0);

@@ -196,3 +196,10 @@ body.rd-presenting{overflow:hidden}
   .rd-pv-tilt,.rd-toast,.rd-fitbar div{transition:none}
   .rd-present.open{animation:none}
 }
+
+/* v1.1 — roof shapes, split tool, solar yield map */
+.rd-lab-note{font-weight:500;color:var(--rd-dim);text-transform:none;letter-spacing:0}
+.rd-shapes button{font-size:11px}
+.rd-minacc{margin-top:8px}
+.rd-minacc input[type=range]{width:100%;accent-color:#f6b53f}
+.rd-minacc input:disabled{opacity:.5}

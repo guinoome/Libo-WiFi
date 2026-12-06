@@ -67,7 +67,7 @@ function presetFor(w){ return w<=450 ? PRESETS[0] : (w<=600 ? PRESETS[1] : (w<64
 /* ── state ─────────────────────────────────────────────────── */
 function defaults(){
   return {v:1, site:null, src:'esri', view:{cx:0,cy:0,scale:4}, planes:[], obs:[], panels:[],
-    spec:{custom:false,watt:0,L:0,W:0}, opt:{shade:true}, sun:{on:false,month:12,hour:9},
+    spec:{custom:false,watt:0,L:0,W:0}, opt:{shade:true,minAccess:0.9,heat:false}, sun:{on:false,month:12,hour:9},
     lastAuto:null, photo:null, gshot:null};
 }
 var S=defaults();
@@ -168,21 +168,17 @@ function poa(tilt,azim,lat){
 function idealPoa(lat){ var best=0; for(var t=0;t<=30;t+=2.5) best=Math.max(best, poa(t,180,lat)); return best; }
 function mountTilt(pl){ return pl.mount==='rack' ? pl.rackTilt : pl.tilt; }
 function planeFactor(pl){ var lat=siteLat(), id=idealPoa(lat); return id>0 ? Math.min(1, poa(mountTilt(pl),pl.az,lat)/id) : 1; }
-function shadowPoly(o,s){
-  var L=o.h/Math.tan(s.el), dx=-Math.sin(s.az)*L, dy=-Math.cos(s.az)*L;
-  return hull(o.pts.concat(o.pts.map(function(p){ return [p[0]+dx, p[1]+dy]; })));
-}
-function shadeSet(){
-  var out=[], lat=siteLat();
-  if(!S.obs.some(function(o){ return o.h>0; })) return out;
-  [355,80,172].forEach(function(n){
-    for(var h=9;h<=15;h++){ var s=sunPos(n,h,lat); if(s.el<3*D) continue;
-      S.obs.forEach(function(o){ if(o.h>0) out.push(shadowPoly(o,s)); }); }
-  });
+function sunNow(){ return sunPos(MONTH_21[clamp(S.sun.month,1,12)-1], S.sun.hour); }
+/* live shadows for display: each obstruction's shadow falls on the roof
+   face it stands on (sloped plane), or on level ground if it is off-roof */
+function currentShadows(s){
+  s=s||sunNow(); if(s.el<=1*D) return [];
+  var out=[];
+  S.obs.forEach(function(o){ if(!(o.h>0)) return;
+    var pl=planeAt(centroid(o.pts)), q=pl ? shadowOnPlane(o,s,surfaceTilt(pl),pl.az) : shadowOnPlane(o,s,0,0);
+    if(q) out.push(q.poly); });
   return out;
 }
-function sunNow(){ return sunPos(MONTH_21[clamp(S.sun.month,1,12)-1], S.sun.hour); }
-function currentShadows(s){ s=s||sunNow(); if(s.el<=1*D) return []; return S.obs.filter(function(o){ return o.h>0; }).map(function(o){ return shadowPoly(o,s); }); }
 
 /* ── panel grid per roof face ──────────────────────────────── */
 function dims(pl,sp){
@@ -205,43 +201,222 @@ function gridFor(pl,sp){
     u0:Math.min.apply(null,us)+pl.setback, u1:Math.max.apply(null,us)-pl.setback,
     v0:Math.min.apply(null,vs)+pl.setback, v1:Math.max.apply(null,vs)-pl.setback};
 }
-function fits(pl,rp,shadows,blockers){
+function fits(pl,rp,blockers){
   for(var i=0;i<4;i++) if(!inPoly(rp[i],pl.pts)) return false;
   if(edgesCross(rp,pl.pts)) return false;
   if(pl.setback>0 && boundaryDist(rp,pl.pts) < pl.setback-1e-6) return false;
   for(i=0;i<S.obs.length;i++) if(polyDist(rp,S.obs[i].pts) < (S.obs[i].buf||0)-1e-6) return false;
-  if(shadows) for(i=0;i<shadows.length;i++) if(polyIntersect(rp,shadows[i])) return false;
   if(blockers) for(i=0;i<blockers.length;i++) if(polyIntersect(rp,blockers[i])) return false;
   return true;
 }
-function candidates(pl,g,off,shadows){
+function shadeRule(){ return S.opt.shade && hasShaders() ? {min:S.opt.minAccess||0.9} : null; }
+function candidates(pl,g,off,shade){
   var out=[], row=0;
   for(var v=g.v0+off[1]*g.pv; v+g.dv<=g.v1+1e-9; v+=g.pv, row++){
     var col=0;
     for(var u=g.u0+off[0]*g.pu; u+g.du<=g.u1+1e-9; u+=g.pu, col++){
       var cu=u+g.du/2, cv=v+g.dv/2, x=g.eu[0]*cu+g.ev[0]*cv, y=g.eu[1]*cu+g.ev[1]*cv;
       var rp=rectPts(x,y,g.th,g.du,g.dv);
-      if(fits(pl,rp,shadows,null)) out.push({x:x,y:y,a:g.th,du:g.du,dv:g.dv,row:row,col:col});
+      if(!fits(pl,rp,null)) continue;
+      var acc=hasShaders() ? panelAccess(pl,x,y,g.th,g.du,g.dv) : 1;
+      if(shade && acc<shade.min) continue;
+      out.push({x:x,y:y,a:g.th,du:g.du,dv:g.dv,row:row,col:col,acc:acc});
     }
   }
   return out;
 }
-function bestGrid(pl,shadows,sp){
+function bestGrid(pl,shade,sp){
   var g=gridFor(pl,sp), best=null;
   for(var i=0;i<4;i++) for(var j=0;j<4;j++){
-    var list=candidates(pl,g,[i/4,j/4],shadows);
-    if(!best || list.length>best.list.length) best={list:list, off:[i/4,j/4]};
+    var list=candidates(pl,g,[i/4,j/4],shade), score=0;
+    list.forEach(function(c){ score+=c.acc; });
+    if(!best || list.length>best.list.length || (list.length===best.list.length && score>best.score+1e-6)) best={list:list, off:[i/4,j/4], score:score};
   }
   return best;
 }
 var capCache={key:'',val:0};
 function capacity(){
-  var sp=spec(), key=JSON.stringify([S.planes,S.obs,sp,S.opt.shade,siteLat()]);
+  var sp=spec(), key=JSON.stringify([S.planes,S.obs,sp,S.opt.shade,S.opt.minAccess,siteLat()]);
   if(capCache.key===key) return capCache.val;
-  var sh=S.opt.shade ? shadeSet() : null, total=0;
+  var sh=shadeRule(), total=0;
   S.planes.forEach(function(pl){ total+=bestGrid(pl,sh,sp).list.length; });
   capCache={key:key,val:total};
   return total;
+}
+
+/* ── year-round solar access on the sloped roof surface ───────
+   For every roof face a raster (≈0.25 m) holds the share of the
+   face's annual plane-of-array irradiance that is NOT lost to
+   obstruction shadows. Shadows are projected onto the tilted roof
+   plane (not flat ground), sampled hourly 6:30–17:30 on 12 days. */
+function hasShaders(){ for(var i=0;i<S.obs.length;i++) if(S.obs[i].h>0) return true; return false; }
+function surfaceTilt(pl){ return pl.mount==='rack' ? 0 : pl.tilt; }
+function shadowOnPlane(o,s,tiltDeg,azDeg){
+  var t=(tiltDeg||0)*D, denom=Math.sin(s.el)+Math.tan(t)*Math.cos(s.el)*Math.cos(s.az-(azDeg||0)*D);
+  if(denom<=0.02) return null;
+  var L=Math.min(80, o.h*Math.cos(s.el)/denom), dx=-Math.sin(s.az)*L, dy=-Math.cos(s.az)*L;
+  var poly=hull(o.pts.concat(o.pts.map(function(p){ return [p[0]+dx, p[1]+dy]; })));
+  return {poly:poly, bb:bbox(poly)};
+}
+function bbox(p){ var x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity; p.forEach(function(q){ if(q[0]<x0)x0=q[0]; if(q[0]>x1)x1=q[0]; if(q[1]<y0)y0=q[1]; if(q[1]>y1)y1=q[1]; }); return [x0,y0,x1,y1]; }
+var accCache={};
+function accessRaster(pl){
+  var shaders=S.obs.filter(function(o){ return o.h>0; }), lat=siteLat();
+  var key=JSON.stringify([pl.pts,pl.tilt,pl.az,pl.mount,pl.rackTilt,shaders.map(function(o){ return [o.pts,o.h]; }),lat.toFixed(3)]);
+  var c=accCache[pl.id]; if(c && c.key===key) return c;
+  var bb=bbox(pl.pts), w=bb[2]-bb[0], h=bb[3]-bb[1], res=Math.max(0.25, Math.sqrt(w*h/2600));
+  var cols=Math.max(2,Math.ceil(w/res)+1), rows=Math.max(2,Math.ceil(h/res)+1), vals=new Float32Array(cols*rows);
+  vals.fill(1);
+  c={key:key, x0:bb[0], y0:bb[1], res:res, cols:cols, rows:rows, vals:vals};
+  if(shaders.length){
+    var pt=mountTilt(pl)*D, st=surfaceTilt(pl), samples=[], tot=0, i, j, k;
+    for(var m=0;m<12;m++) for(var hr=6.5;hr<=17.5;hr+=1){
+      var s=sunPos(MONTH_MID[m],hr,lat), cz=Math.sin(s.el); if(cz<=0.035) continue;
+      var ghi=1098*cz*Math.exp(-0.057/cz), dhi=0.25*ghi, dni=(ghi-dhi)/cz;
+      var cosA=cz*Math.cos(pt)+Math.cos(s.el)*Math.sin(pt)*Math.cos(s.az-pl.az*D);
+      var beam=dni*Math.max(0,cosA), diff=dhi*(1+Math.cos(pt))/2+ghi*0.2*(1-Math.cos(pt))/2;
+      tot+=beam+diff;
+      if(beam<=0) continue;
+      var sh=[]; shaders.forEach(function(o){ var q=shadowOnPlane(o,s,st,pl.az); if(q) sh.push(q); });
+      if(sh.length) samples.push({beam:beam, sh:sh});
+    }
+    if(tot>0) for(j=0;j<rows;j++) for(i=0;i<cols;i++){
+      var x=bb[0]+i*res, y=bb[1]+j*res, lost=0;
+      for(k=0;k<samples.length;k++){
+        var sm=samples[k];
+        for(var q=0;q<sm.sh.length;q++){ var b=sm.sh[q].bb; if(x<b[0]||x>b[2]||y<b[1]||y>b[3]) continue; if(inPoly([x,y],sm.sh[q].poly)){ lost+=sm.beam; break; } }
+      }
+      vals[j*cols+i]=lost ? Math.max(0,1-lost/tot) : 1;
+    }
+  }
+  var mn=1; for(var z=0;z<vals.length;z++) if(vals[z]<mn) mn=vals[z]; c.min=mn;
+  accCache[pl.id]=c;
+  return c;
+}
+function accessAt(pl,x,y){
+  var r=accessRaster(pl), fi=(x-r.x0)/r.res, fj=(y-r.y0)/r.res;
+  var i=clamp(Math.floor(fi),0,r.cols-2), j=clamp(Math.floor(fj),0,r.rows-2), tx2=clamp(fi-i,0,1), ty=clamp(fj-j,0,1), v=r.vals, C=r.cols;
+  return (v[j*C+i]*(1-tx2)+v[j*C+i+1]*tx2)*(1-ty)+(v[(j+1)*C+i]*(1-tx2)+v[(j+1)*C+i+1]*tx2)*ty;
+}
+/* a module loses more than its shaded area (cells in series, bypass
+   diodes), so blend the mean with the worst sampled point */
+function panelAccess(pl,x,y,a,du,dv){
+  var pts=rectPts(x,y,a,du*0.8,dv*0.8); pts.push([x,y]);
+  var sum=0, mn=1; pts.forEach(function(p){ var v=accessAt(pl,p[0],p[1]); sum+=v; if(v<mn) mn=v; });
+  return 0.5*(sum/pts.length)+0.5*mn;
+}
+function faceAccess(pl){ var r=accessRaster(pl), s=0, n=0; for(var j=0;j<r.rows;j++) for(var i=0;i<r.cols;i++){ if(inPoly([r.x0+i*r.res,r.y0+j*r.res],pl.pts)){ s+=r.vals[j*r.cols+i]; n++; } } return n ? s/n : 1; }
+function faceTitle(pl,cnt){ var cp=compass(pl.az), named=(' '+pl.name).slice(-cp.length-1)===' '+cp; return pl.name+' · '+mountTilt(pl)+'°'+(named?'':' '+cp)+(cnt?' · '+cnt+' panels':''); }
+function yieldColor(v){
+  if(v>=0.95) return '#31d38a'; if(v>=0.88) return '#a3e635'; if(v>=0.8) return '#facc15'; if(v>=0.7) return '#fb923c'; return '#ef4444';
+}
+
+/* ── roof shapes and face splitting ────────────────────────── */
+function isConvex(p){
+  var sign=0;
+  for(var i=0;i<p.length;i++){ var o=orient(p[i],p[(i+1)%p.length],p[(i+2)%p.length]); if(Math.abs(o)<1e-9) continue; var s=o>0?1:-1; if(!sign) sign=s; else if(s!==sign) return false; }
+  return true;
+}
+function clipHalf(poly,a,b,c){            // keep a·x + b·y + c ≤ 0
+  var out=[], n=poly.length;
+  for(var i=0;i<n;i++){
+    var P=poly[i], Q=poly[(i+1)%n], fp=a*P[0]+b*P[1]+c, fq=a*Q[0]+b*Q[1]+c;
+    if(fp<=1e-9) out.push(P.slice());
+    if((fp<-1e-9 && fq>1e-9) || (fp>1e-9 && fq<-1e-9)){ var t=fp/(fp-fq); out.push([P[0]+(Q[0]-P[0])*t, P[1]+(Q[1]-P[1])*t]); }
+  }
+  return dedupePts(out);
+}
+function dedupePts(p){
+  var out=[]; p.forEach(function(q){ if(!out.length || dist(out[out.length-1],q)>0.02) out.push(q); });
+  if(out.length>2 && dist(out[0],out[out.length-1])<=0.02) out.pop();
+  return out;
+}
+function edgeLine(pts,i){                 // inward unit normal n and c, so d(p)=n·p+c ≥ 0 inside (CCW)
+  var a=pts[i], b=pts[(i+1)%pts.length], dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy)||1, nx=-dy/L, ny=dx/L;
+  return {nx:nx, ny:ny, c:-(nx*a[0]+ny*a[1]), dx:dx/L, dy:dy/L, len:L};
+}
+function faceFromEdge(poly,eLine,cutters){
+  var f=poly.slice();
+  cutters.forEach(function(o){ f=f.length>2 ? clipHalf(f, eLine.nx-o.nx, eLine.ny-o.ny, eLine.c-o.c) : f; });
+  return f;
+}
+function eaveIndexOn(face,line){
+  var best=-1, bl=0;
+  for(var i=0;i<face.length;i++){ var a=face[i], b=face[(i+1)%face.length];
+    if(Math.abs(line.nx*a[0]+line.ny*a[1]+line.c)<0.03 && Math.abs(line.nx*b[0]+line.ny*b[1]+line.c)<0.03){ var l=dist(a,b); if(l>bl){ bl=l; best=i; } } }
+  return best<0 ? longestEdge(face) : best;
+}
+function makeFace(base,pts,az,edge,suffix){
+  if(area(pts)<0) pts.reverse();
+  return {id:uid('p'), name:(base.name+' '+suffix).trim(), pts:pts, tilt:base.tilt, az:Math.round(((az%360)+360)%360), setback:base.setback,
+    mount:base.mount, rackTilt:base.rackTilt, orient:base.orient, edge:edge, gap:base.gap, rowGap:base.rowGap, off:[0,0]};
+}
+function replacePlane(pl,faces,msg){
+  var idx=S.planes.indexOf(pl); if(idx<0) return;
+  S.planes.splice.apply(S.planes,[idx,1].concat(faces));
+  S.panels=S.panels.filter(function(p){ return p.pl!==pl.id; });
+  var best=faces.slice().sort(function(a,b){ return planeFactor(b)-planeFactor(a); })[0];
+  sel=best ? {t:'plane',id:best.id} : null; editorKey='';
+  if(S.lastAuto) runAuto(S.lastAuto,true); else changed();
+  if(msg) toast(msg);
+}
+function applyShape(pl,shape){
+  var pts=pl.pts.slice(); if(area(pts)<0) pts.reverse();
+  var n=pts.length, lines=pts.map(function(_,i){ return edgeLine(pts,i); });
+  checkpoint();
+  if(shape==='flat'){
+    var ew=0, bd=Infinity; lines.forEach(function(l,i){ var d=Math.abs(l.dy); if(d<bd || (Math.abs(d-bd)<0.05 && l.len>lines[ew].len)){ bd=d; ew=i; } });
+    pl.tilt=0; pl.mount='rack'; pl.rackTilt=pl.rackTilt||10; pl.az=180; pl.edge=ew;
+    editorKey=''; if(S.lastAuto) runAuto(S.lastAuto,true); else changed();
+    toast('Flat roof: panels on south-facing racks at '+pl.rackTilt+'°, rows spaced to clear winter shade.'); return;
+  }
+  var pitch=pl.tilt>=5 ? pl.tilt : 20;
+  if(shape==='shed'){
+    var bi=0, bdiff=Infinity; lines.forEach(function(l,i){ var a=azOf(-l.nx,-l.ny), d=Math.abs(((a-180+540)%360)-180); if(d<bdiff){ bdiff=d; bi=i; } });
+    pl.mount='flush'; pl.tilt=pitch; pl.az=Math.round(azOf(-lines[bi].nx,-lines[bi].ny)); pl.edge=bi;
+    editorKey=''; if(S.lastAuto) runAuto(S.lastAuto,true); else changed();
+    toast('Single slope facing '+compass(pl.az)+' — change the low edge with “Align rows” or Flip.'); return;
+  }
+  if(n<3 || !isConvex(pts)){ hist.pop(); toast('Auto gable/hip needs a convex outline. Trace each slope separately, or cut it with the Split tool (S).'); return; }
+  var base={name:pl.name, tilt:pitch, setback:pl.setback, mount:'flush', rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap}, faces=[];
+  if(shape==='gable'){
+    var e1=longestEdge(pts), l1=lines[e1], e2=-1, sc=-Infinity;
+    lines.forEach(function(l,i){ if(i===e1) return; var s=-(l.dx*l1.dx+l.dy*l1.dy)*l.len; if(s>sc){ sc=s; e2=i; } });
+    if(e2<0 || sc<=0){ hist.pop(); toast('Could not find two opposite eaves for a gable.'); return; }
+    [[e1,e2],[e2,e1]].forEach(function(pair){
+      var L=lines[pair[0]], f=faceFromEdge(pts,L,[lines[pair[1]]]);
+      if(f.length>=3 && Math.abs(area(f))>0.5){ var az=azOf(-L.nx,-L.ny); faces.push(makeFace(base,f,az,eaveIndexOn(f,L),compass(az))); }
+    });
+  } else {
+    lines.forEach(function(L,i){
+      var f=faceFromEdge(pts,L,lines.filter(function(_,j){ return j!==i; }));
+      if(f.length>=3 && Math.abs(area(f))>0.5){ var az=azOf(-L.nx,-L.ny); faces.push(makeFace(base,f,az,eaveIndexOn(f,L),compass(az))); }
+    });
+  }
+  if(faces.length<2){ hist.pop(); toast('This outline is too small or irregular to split.'); return; }
+  replacePlane(pl,faces,(shape==='gable'?'Gable':'Hip')+' roof: '+faces.length+' slopes at '+pitch+'°. Panels go on the best-facing slopes first.');
+}
+function splitPlane(a,b){
+  var mid=[(a[0]+b[0])/2,(a[1]+b[1])/2], pl=planeAt(mid);
+  if(!pl){ var cand=S.planes.filter(function(p){ return edgesCross([a,b],p.pts); }); pl=cand[0]||null; }
+  if(!pl){ toast('Draw the split line across a roof face.'); return false; }
+  var dx=b[0]-a[0], dy=b[1]-a[1], L=Math.hypot(dx,dy); if(L<0.2) return false;
+  var nx=-dy/L, ny=dx/L, c=-(nx*a[0]+ny*a[1]), pts=pl.pts.slice(); if(area(pts)<0) pts.reverse();
+  var s1=clipHalf(pts,nx,ny,c), s2=clipHalf(pts,-nx,-ny,-c);
+  if(s1.length<3 || s2.length<3 || Math.abs(area(s1))<0.3 || Math.abs(area(s2))<0.3){ toast('That line doesn’t cut the face in two.'); return false; }
+  checkpoint();
+  var base={name:pl.name, tilt:pl.tilt>=5?pl.tilt:20, setback:pl.setback, mount:pl.mount==='rack'?'flush':pl.mount, rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap};
+  var faces=[[s1,-1],[s2,1]].map(function(pr,k){
+    var f=pr[0], dir=[nx*pr[1], ny*pr[1]], az=azOf(dir[0],dir[1]);
+    // eave = the edge most parallel to the cut and farthest from it
+    var best=-1, bd=-1;
+    for(var i=0;i<f.length;i++){ var p=f[i], q=f[(i+1)%f.length], ex=q[0]-p[0], ey=q[1]-p[1], el=Math.hypot(ex,ey); if(el<0.3) continue;
+      var par=Math.abs((ex*dx+ey*dy)/(el*L)); if(par<0.85) continue;
+      var dd=Math.abs(nx*(p[0]+q[0])/2+ny*(p[1]+q[1])/2+c); if(dd>bd){ bd=dd; best=i; } }
+    return makeFace(base,f,az,best<0?longestEdge(f):best,(k?'2':'1'));
+  });
+  replacePlane(pl,faces,'Split into two slopes facing '+compass(faces[0].az)+' and '+compass(faces[1].az)+' — flip either if the slope runs the other way.');
+  return true;
 }
 /* choose a tidy rectangular block of `need` panels from a face's free cells */
 function pickBlock(list,need){
@@ -270,9 +445,9 @@ function pickBlock(list,need){
 }
 function runAuto(mode,silent){
   if(!S.planes.length){ toast('Trace at least one roof face first (step 2).'); return; }
-  var E=engine(), sp=spec(), sh=S.opt.shade ? shadeSet() : null;
+  var E=engine(), sp=spec(), sh=shadeRule();
   var target=mode==='max' ? Infinity : (E.target || Infinity);
-  var groups=S.planes.map(function(pl){ var b=bestGrid(pl,sh,sp); pl.off=b.off; return {pl:pl, list:b.list, f:planeFactor(pl)}; });
+  var groups=S.planes.map(function(pl){ var b=bestGrid(pl,sh,sp), acc=b.list.length ? b.score/b.list.length : 1; pl.off=b.off; return {pl:pl, list:b.list, f:planeFactor(pl)*acc}; });
   groups.sort(function(a,b){ return b.f-a.f; });
   var chosen=[];
   groups.forEach(function(gr){
@@ -301,10 +476,12 @@ function runAuto(mode,silent){
   }
 }
 function validatePanels(){
-  var sp=null;
+  var sp=null, shaders=hasShaders();
   S.panels.forEach(function(p,i){
     var pl=planeById(p.pl), rp=rectPts(p.x,p.y,p.a,p.du,p.dv), bad=!pl;
-    if(pl && !fits(pl,rp,null,null)) bad=true;
+    p.acc=pl && shaders ? panelAccess(pl,p.x,p.y,p.a,p.du,p.dv) : 1;
+    p.orf=pl ? planeFactor(pl) : 1;
+    if(pl && !fits(pl,rp,null)) bad=true;
     if(!bad){ var shrunk=rectPts(p.x,p.y,p.a,p.du-0.02,p.dv-0.02);
       for(var j=0;j<S.panels.length;j++){ if(j===i) continue; var q=S.panels[j];
         if(Math.abs(q.x-p.x)<3 && Math.abs(q.y-p.y)<3 && polyIntersect(shrunk, rectPts(q.x,q.y,q.a,q.du-0.02,q.dv-0.02))){ bad=true; break; } } }
@@ -327,7 +504,7 @@ function snapPanel(pl,m){
 }
 function panelFits(pl,c,ignoreId){
   var rp=rectPts(c.x,c.y,c.a,c.du,c.dv), shrunk=rectPts(c.x,c.y,c.a,c.du-0.02,c.dv-0.02);
-  if(!fits(pl,rp,null,null)) return false;
+  if(!fits(pl,rp,null)) return false;
   for(var i=0;i<S.panels.length;i++){ var q=S.panels[i]; if(q.id===ignoreId) continue;
     if(Math.abs(q.x-c.x)<4 && Math.abs(q.y-c.y)<4 && polyIntersect(shrunk, rectPts(q.x,q.y,q.a,q.du-0.02,q.dv-0.02))) return false; }
   return true;
@@ -335,16 +512,16 @@ function panelFits(pl,c,ignoreId){
 
 /* ── derived figures for UI / presentation ─────────────────── */
 function outcome(){
-  var E=engine(), sp=spec(), n=S.panels.length, kwp=n*sp.watt/1000, f=0;
-  S.panels.forEach(function(p){ var pl=planeById(p.pl); f+=pl ? planeFactor(pl) : 1; });
-  f=n ? f/n : 0;
+  var E=engine(), sp=spec(), n=S.panels.length, kwp=n*sp.watt/1000, f=0, fo=0, fa=0, low=0, minA=S.opt.minAccess||0.9;
+  S.panels.forEach(function(p){ var o=p.orf==null ? 1 : p.orf, a=p.acc==null ? 1 : p.acc; fo+=o; fa+=a; f+=o*a; if(a<minA) low++; });
+  f=n ? f/n : 0; fo=n ? fo/n : 0; fa=n ? fa/n : 0;
   var planArea=0, slopeArea=0;
   S.planes.forEach(function(pl){ var a=Math.abs(area(pl.pts)); planArea+=a; slopeArea+=a/Math.cos((pl.mount==='rack'?0:pl.tilt)*D); });
   var ratio=E.kwp>0 ? kwp/E.kwp : 0;
   var offsetAdj=E.offset*ratio*f, savMo=offsetAdj*E.rate;
   var matches=n>0 && E.target>0 && n===E.target;
   var pay=matches && savMo>0 && E.cost>0 ? E.cost/(savMo*12) : 0;
-  return {E:E, sp:sp, n:n, kwp:kwp, factor:f, planArea:planArea, slopeArea:slopeArea, offsetAdj:offsetAdj,
+  return {E:E, sp:sp, n:n, kwp:kwp, factor:f, orient:fo, access:fa, lowShade:low, planArea:planArea, slopeArea:slopeArea, offsetAdj:offsetAdj,
     savMo:savMo, savYr:savMo*12, payback:pay, co2:offsetAdj*12*0.7/1000, matches:matches,
     bad:S.panels.filter(function(p){ return p.bad; }).length};
 }
@@ -408,7 +585,7 @@ function getTile(z,x,y){
   return t;
 }
 function drawTiles(c){
-  var z=clamp(Math.round(zoomOf(R.view.scale)),3,MAX_NATIVE), k=kAt(z), o=worldPx(S.site.lat,S.site.lng,z), n=Math.pow(2,z);
+  var z=clamp(Math.round(zoomOf(R.view.scale*Math.min(2,R.dpr||1))),3,MAX_NATIVE), k=kAt(z), o=worldPx(S.site.lat,S.site.lng,z), n=Math.pow(2,z);
   var a=toM(0,0), b=toM(R.W,R.H);
   var wx0=o[0]+a[0]*k, wy0=o[1]-a[1]*k, wx1=o[0]+b[0]*k, wy1=o[1]-b[1]*k, sz=TILE*R.view.scale/k;
   for(var ty=Math.floor(wy0/TILE); ty<=Math.floor(wy1/TILE); ty++){
@@ -419,7 +596,7 @@ function drawTiles(c){
       var sy=R.H/2-(-((ty*TILE)-o[1])/k-R.view.cy)*R.view.scale;
       var t=getTile(z,xx,ty);
       if(t.ok) c.drawImage(t,sx,sy,sz+0.6,sz+0.6);
-      else drawParent(c,z,xx,ty,sx,sy,sz);
+      else { if(!t.bad) R.missing=(R.missing||0)+1; drawParent(c,z,xx,ty,sx,sy,sz); }
     }
   }
 }
@@ -523,14 +700,24 @@ function label(c,text,x,y,opt){
   if(opt.border){ c.strokeStyle=opt.border; c.lineWidth=1; c.stroke(); }
   c.fillStyle=opt.color||'#f7fafc'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(text,x,y+0.5);
 }
+function labelAvoid(c,text,x,y,opt){         // nudge labels so they don't stack on each other
+  opt=opt||{}; c.font=(opt.bold?'700 ':'600 ')+(opt.size||11)+'px "DM Sans",system-ui,sans-serif';
+  var w=c.measureText(text).width+12, h=(opt.size||11)+9, boxes=R._boxes||(R._boxes=[]), tries=[0,1,-1,2,-2,3,-3,4], yy=y;
+  for(var t=0;t<tries.length;t++){
+    yy=y+tries[t]*(h+3);
+    var hit=boxes.some(function(b){ return Math.abs(b[0]-x)<(b[2]+w)/2 && Math.abs(b[1]-yy)<(b[3]+h)/2; });
+    if(!hit) break;
+  }
+  boxes.push([x,yy,w,h]); label(c,text,x,yy,opt);
+}
 function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
 
 function render(r){
-  var prev=R; R=r; var c=r.ctx;
+  var prev=R; R=r; r._boxes=[]; var c=r.ctx;
   c.save(); c.setTransform(r.dpr,0,0,r.dpr,0,0);
   c.fillStyle='#0a1626'; c.fillRect(0,0,r.W,r.H);
   if(!S.site && !(S.src==='photo' && S.photo)) drawGridBg(c);
-  drawImagery(c);
+  if(!r.noImagery) drawImagery(c);
   if(r.swipe!=null){ c.save(); c.beginPath(); c.rect(r.swipe,0,r.W-r.swipe,r.H); c.clip(); }
   drawDesign(c);
   if(r.swipe!=null){ c.restore(); drawSwipe(c); }
@@ -557,9 +744,16 @@ function drawDesign(c){
     var n=pl.pts.length, e=((pl.edge||0)%n+n)%n, ea=pts[e], eb=pts[(e+1)%n];
     c.lineWidth=isSel ? 4 : 3; c.strokeStyle='rgba(33,199,232,.85)'; c.beginPath(); c.moveTo(ea[0],ea[1]); c.lineTo(eb[0],eb[1]); c.stroke();
   });
+  var heat=(!clean && S.opt.heat) || R.heat;
+  if(heat) drawHeat(c);
+  if(R.faceLabels) S.planes.forEach(function(pl){
+    var pts=pl.pts.map(function(p){ return toS(p[0],p[1]); });
+    path(c,pts,true); c.lineWidth=1.6; c.strokeStyle='rgba(255,208,100,.9)'; c.stroke();
+  });
   S.obs.forEach(function(o){
     var pts=o.pts.map(function(p){ return toS(p[0],p[1]); }), isSel=!clean && sel && sel.t==='obs' && sel.id===o.id;
-    if(clean) return;
+    if(clean && !R.faceLabels) return;
+    if(clean){ path(c,pts,true); c.fillStyle='rgba(239,68,68,.28)'; c.fill(); c.setLineDash([4,3]); c.lineWidth=1.4; c.strokeStyle='#ef4444'; c.stroke(); c.setLineDash([]); return; }
     if(o.buf>0){ c.lineJoin='round'; c.lineWidth=o.buf*2*R.view.scale; c.strokeStyle='rgba(239,68,68,.10)'; path(c,pts,true); c.stroke(); }
     path(c,pts,true); c.fillStyle='rgba(239,68,68,.25)'; c.fill();
     c.setLineDash([5,4]); c.lineWidth=isSel ? 2.2 : 1.4; c.strokeStyle=isSel ? '#ffb4b4' : '#ef4444'; c.stroke(); c.setLineDash([]);
@@ -571,8 +765,17 @@ function drawDesign(c){
     for(var i=0;i<shadows.length;i++) if(polyIntersect(rp,shadows[i])){ shaded=true; break; }
     var glow=0;
     if(sun && s.el>0){ var pl=planeById(p.pl); if(pl){ var t=mountTilt(pl)*D, cosA=Math.sin(s.el)*Math.cos(t)+Math.cos(s.el)*Math.sin(t)*Math.cos(s.az-pl.az*D); glow=clamp(cosA,0,1)*clamp(Math.sin(s.el)*1.6,0,1); } }
-    drawPanel(c,p,rp.map(function(q){ return toS(q[0],q[1]); }),shaded,!clean && sel && sel.t==='panel' && sel.id===p.id,glow,!clean && p.bad);
+    var sp2=rp.map(function(q){ return toS(q[0],q[1]); });
+    drawPanel(c,p,sp2,shaded,!clean && sel && sel.t==='panel' && sel.id===p.id,glow,!clean && p.bad);
+    if(heat){ path(c,sp2,true); c.globalAlpha=0.5; c.fillStyle=yieldColor((p.orf==null?1:p.orf)*(p.acc==null?1:p.acc)); c.fill(); c.globalAlpha=1; }
   });
+  if(R.faceLabels) S.planes.forEach(function(pl){
+    var cnt=S.panels.filter(function(p){ return p.pl===pl.id; }).length, cc=centroid(pl.pts), sc=toS(cc[0],cc[1]);
+    var tp=null; pl.pts.forEach(function(p){ var q=toS(p[0],p[1]); if(!tp || q[1]<tp[1]) tp=q; });
+    var lx=cnt ? clamp(tp[0],80,R.W-80) : sc[0], ly=cnt ? Math.max(14,tp[1]-14) : sc[1];
+    labelAvoid(c, faceTitle(pl,cnt), lx, ly, {bold:true,size:R.labelSize||12,bg:'rgba(6,16,29,.85)',border:'rgba(246,181,63,.6)'});
+  });
+  if(R.faceLabels) S.obs.forEach(function(o){ var cc=centroid(o.pts), sc=toS(cc[0],cc[1]); labelAvoid(c, o.name+(o.h>0?' · '+fmt(o.h,1)+' m':''), sc[0], sc[1]+16, {size:(R.labelSize||12)-1,color:'#ffd5d5',bg:'rgba(60,10,14,.85)'}); });
   if(!clean){
     S.planes.forEach(function(pl){
       var mine=S.panels.filter(function(p){ return p.pl===pl.id; }), cnt=mine.length, cc=centroid(pl.pts), sc=toS(cc[0],cc[1]);
@@ -587,10 +790,27 @@ function drawDesign(c){
         c.strokeStyle='rgba(255,255,255,.85)'; c.lineWidth=1.6; c.beginPath(); c.moveTo(ax,ay); c.lineTo(ex,ey); c.stroke();
         var hx=Math.sin(az), hy=-Math.cos(az); c.beginPath(); c.moveTo(ex,ey); c.lineTo(ex-hx*7-hy*4, ey-hy*7+hx*4); c.lineTo(ex-hx*7+hy*4, ey-hy*7-hx*4); c.closePath(); c.fillStyle='#fff'; c.fill();
       }
-      label(c, pl.name+' · '+mountTilt(pl)+'° '+compass(pl.az)+(cnt?' · '+cnt+' panels':''), lx, ly, {bold:true,size:11,border:'rgba(246,181,63,.45)'});
+      labelAvoid(c, faceTitle(pl,cnt), lx, ly, {bold:true,size:11,border:'rgba(246,181,63,.45)'});
     });
-    S.obs.forEach(function(o){ var cc=centroid(o.pts), sc=toS(cc[0],cc[1]); label(c, o.name+(o.h>0?' · '+fmt(o.h,1)+' m':''), sc[0], sc[1], {size:10,color:'#ffd5d5',bg:'rgba(60,10,14,.82)'}); });
+    S.obs.forEach(function(o){ var cc=centroid(o.pts), sc=toS(cc[0],cc[1]); labelAvoid(c, o.name+(o.h>0?' · '+fmt(o.h,1)+' m':''), sc[0], sc[1], {size:10,color:'#ffd5d5',bg:'rgba(60,10,14,.82)'}); });
   }
+}
+function drawHeat(c){
+  S.planes.forEach(function(pl){
+    var r=accessRaster(pl), f=planeFactor(pl), pts=pl.pts.map(function(p){ return toS(p[0],p[1]); });
+    c.save(); path(c,pts,true); c.clip(); c.globalAlpha=0.45;
+    if(r.min>=0.999){ c.fillStyle=yieldColor(f); path(c,pts,true); c.fill(); }
+    else {
+      var cs=r.res*R.view.scale, groups={};
+      for(var j=0;j<r.rows;j++) for(var i=0;i<r.cols;i++){
+        var col=yieldColor(f*r.vals[j*r.cols+i]); (groups[col]=groups[col]||[]).push(i,j);
+      }
+      Object.keys(groups).forEach(function(col){ var g=groups[col]; c.fillStyle=col; c.beginPath();
+        for(var k=0;k<g.length;k+=2){ var s=toS(r.x0+g[k]*r.res, r.y0+g[k+1]*r.res); c.rect(s[0]-cs/2, s[1]-cs/2, cs+0.8, cs+0.8); }
+        c.fill(); });
+    }
+    c.restore();
+  });
 }
 function drawPanel(c,p,pts,shaded,selected,glow,bad){
   var w=Math.hypot(pts[1][0]-pts[0][0],pts[1][1]-pts[0][1]), h=Math.hypot(pts[3][0]-pts[0][0],pts[3][1]-pts[0][1]);
@@ -650,6 +870,13 @@ function drawInteractive(c){
     if(draft.pts.length>=3){ var ar=Math.abs(area(draft.pts.concat(hoverPt?[hoverPt]:[]))); label(c, fmt(ar,1)+' m² plan', dp[0][0], dp[0][1]+20, {size:10,color:'#ffd064'}); }
   } else if(hoverPt && hoverSnap && (tool==='roof' || tool==='obs')){
     var hs=toS(hoverPt[0],hoverPt[1]); c.beginPath(); c.arc(hs[0],hs[1],9,0,Math.PI*2); c.strokeStyle='#21c7e8'; c.lineWidth=2; c.stroke();
+  }
+  // split line
+  if(tool==='split' && splitA){
+    var s0=toS(splitA[0],splitA[1]), s1=hoverPt ? toS(hoverPt[0],hoverPt[1]) : s0;
+    c.strokeStyle='#21c7e8'; c.lineWidth=2.2; c.setLineDash([9,6]); c.beginPath(); c.moveTo(s0[0],s0[1]); c.lineTo(s1[0],s1[1]); c.stroke(); c.setLineDash([]);
+    [s0,s1].forEach(function(p){ c.beginPath(); c.arc(p[0],p[1],5,0,Math.PI*2); c.fillStyle='#21c7e8'; c.fill(); });
+    if(hoverPt) label(c,'ridge / valley · '+fmt(dist(splitA,hoverPt),2)+' m',(s0[0]+s1[0])/2,(s0[1]+s1[1])/2-14,{size:10,color:'#21c7e8'});
   }
   // measure
   if(measure && measure.length){
@@ -715,7 +942,7 @@ function fitTo(r,b,pad){
 function fitView(W,H,pad){ var v={cx:S.view.cx,cy:S.view.cy,scale:S.view.scale}, r={W:W,H:H,view:v}; var b=designBounds(); if(b) fitTo(r,b,pad); else if(S.photo && S.src==='photo') fitTo(r,photoBounds(),0.02); return v; }
 
 /* ── interaction ───────────────────────────────────────────── */
-var tool='select', sel=null, draft=null, drag=null, hoverPt=null, hoverSnap=false, measure=null, ghost=null, spaceDown=false, pointers=new Map(), pinch=null, shiftDown=false;
+var tool='select', splitA=null, sel=null, draft=null, drag=null, hoverPt=null, hoverSnap=false, measure=null, ghost=null, spaceDown=false, pointers=new Map(), pinch=null, shiftDown=false;
 var HINTS={
   select:'Click a roof face, obstruction or panel to edit · drag corners (□ midpoints add a corner) · drag empty space to pan · scroll to zoom',
   pan:'Drag to pan · scroll or pinch to zoom',
@@ -723,12 +950,13 @@ var HINTS={
   obs:'Outline a water tank, vent, skylight, tree or parapet · finish like a roof face · set its height for shading',
   add:'Click on a roof face to place a panel on its grid · green fits, red is blocked',
   erase:'Click a panel to remove it · drag a box to remove several',
-  measure:'Click two points to measure · on an uploaded photo, use it to calibrate the scale'
+  measure:'Click two points to measure · on an uploaded photo, use it to calibrate the scale',
+  split:'Click two points across a roof face along a ridge, hip or valley · each side becomes its own slope'
 };
 function selObj(){ if(!sel) return null; return sel.t==='plane' ? planeById(sel.id) : (sel.t==='obs' ? obsById(sel.id) : panelById(sel.id)); }
 function setTool(t){
   if(draft && t!==tool) draft=null;
-  tool=t; ghost=null; if(t!=='measure') measure=measure && measure.length===2 && S.src==='photo' ? measure : null;
+  tool=t; ghost=null; splitA=null; if(t!=='measure') measure=measure && measure.length===2 && S.src==='photo' ? measure : null;
   if(UI.root){
     UI.root.querySelectorAll('[data-tool]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tool')===t); });
     UI.hint.textContent=HINTS[t]||''; MAIN.cv.style.cursor=t==='pan' ? 'grab' : (t==='select' ? 'default' : 'crosshair');
@@ -794,6 +1022,7 @@ function onMove(e){
   // hover feedback
   if(tool==='roof' || tool==='obs'){ hoverPt=snapPoint(m,sp); req(); }
   else if(tool==='measure' && measure && measure.length===1){ hoverPt=m; req(); }
+  else if(tool==='split'){ hoverPt=snapPoint(m,sp); req(); }
   else if(tool==='add'){
     var pl=planeAt(m);
     if(pl){ var c=snapPanel(pl,m); c.ok=panelFits(pl,c,null); c.pl=pl.id; ghost=c; } else ghost=null; req();
@@ -834,7 +1063,9 @@ function continueDrag(m,sp){
   }
 }
 function afterShapeEdit(o,moved){
+  // while dragging only redraw; the (heavier) shade-aware re-layout runs on release
   var isObs=S.obs.indexOf(o)>=0;
+  if(drag){ drag.relayout=!!(S.lastAuto && (isObs || !moved)); req(); return; }
   if(S.lastAuto && (isObs || !moved)) { runAuto(S.lastAuto,true); return; }
   validatePanels(); req(); updateSideSoon();
 }
@@ -852,6 +1083,7 @@ function onUp(e){
     if(keep.length!==S.panels.length){ checkpoint(); var nrem=S.panels.length-keep.length; S.panels=keep; S.lastAuto=null; changed(); toast(nrem+' panel'+(nrem>1?'s':'')+' removed'); } else req();
     return;
   }
+  if(d.relayout && S.lastAuto){ runAuto(S.lastAuto,true); return; }
   changed();
 }
 function click(m,sp,hit,e){
@@ -873,6 +1105,13 @@ function click(m,sp,hit,e){
   }
   if(tool==='erase'){
     for(var i=S.panels.length-1;i>=0;i--){ var q=S.panels[i]; if(inPoly(m,rectPts(q.x,q.y,q.a,q.du,q.dv))){ checkpoint(); S.panels.splice(i,1); S.lastAuto=null; changed(); return; } }
+    return;
+  }
+  if(tool==='split'){
+    var sp2=snapPoint(m,sp);
+    if(!splitA){ splitA=sp2; req(); return; }
+    var a2=splitA; splitA=null;
+    if(splitPlane(a2,sp2)) setTool('select'); else req();
     return;
   }
   if(tool==='measure'){
@@ -933,7 +1172,7 @@ function onKey(e){
   if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
   if(e.ctrlKey||e.metaKey||e.altKey) return;
   if(e.code==='Space'){ spaceDown=true; e.preventDefault(); return; }
-  var k=e.key.toLowerCase(), map={v:'select',h:'pan',r:'roof',o:'obs',a:'add',e:'erase',m:'measure'};
+  var k=e.key.toLowerCase(), map={v:'select',h:'pan',r:'roof',o:'obs',s:'split',a:'add',e:'erase',m:'measure'};
   if(map[k]){ setTool(map[k]); e.preventDefault(); return; }
   if(e.key==='Enter' && draft){ finishDraft(); e.preventDefault(); return; }
   if(e.key==='Escape'){ if(draft){ draft=null; req(); } else if(sel){ sel=null; updateSide(); req(); } else setTool('select'); return; }
@@ -990,6 +1229,7 @@ function ic(name){
     select:'<path d="M5 3l14 8-6 1.6L10 19z"/>', pan:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     roof:'<path d="M3 11l9-7 9 7M5 10v10h14V10"/>', obs:'<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
     add:'<rect x="4" y="6" width="16" height="12" rx="1.5"/><path d="M12 9v6M9 12h6"/>', erase:'<path d="M20 20H9L4 15l9-9 7 7-6 6"/>',
+    split:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1L20 20M8.1 15.9L20 4"/>',
     measure:'<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>', undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>',
     redo:'<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
   };
@@ -1009,7 +1249,7 @@ function build(){
         '<div class="rd-kpi" data-k="panels"><span>Panels</span><b>0</b><i></i></div>'+
         '<div class="rd-kpi" data-k="kwp"><span>On the roof</span><b>0 kWp</b><i></i></div>'+
         '<div class="rd-kpi" data-k="area"><span>Roof area</span><b>—</b><i></i></div>'+
-        '<div class="rd-kpi" data-k="yield"><span>Orientation yield</span><b>—</b><i></i></div>'+
+        '<div class="rd-kpi" data-k="yield"><span>Solar yield</span><b>—</b><i></i></div>'+
         '<div class="rd-kpi" data-k="save"><span>Est. savings</span><b>—</b><i></i></div>'+
       '</div>'+
     '</header>'+
@@ -1017,7 +1257,7 @@ function build(){
       '<div class="rd-stage">'+
         '<canvas class="rd-canvas" aria-label="Roof design canvas"></canvas>'+
         '<div class="rd-toolbar" role="toolbar" aria-label="Design tools">'+
-          tbtn('select','Select & edit','V')+tbtn('pan','Pan','H')+'<span class="rd-sep"></span>'+tbtn('roof','Trace roof face','R')+tbtn('obs','Obstruction','O')+'<span class="rd-sep"></span>'+
+          tbtn('select','Select & edit','V')+tbtn('pan','Pan','H')+'<span class="rd-sep"></span>'+tbtn('roof','Trace roof face','R')+tbtn('split','Split face along a ridge or valley','S')+tbtn('obs','Obstruction','O')+'<span class="rd-sep"></span>'+
           tbtn('add','Add panel','A')+tbtn('erase','Erase panels','E')+tbtn('measure','Measure','M')+'<span class="rd-sep"></span>'+
           '<button type="button" class="rd-tb" data-rd="undo" title="Undo (Ctrl+Z)">'+ic('undo')+'</button><button type="button" class="rd-tb" data-rd="redo" title="Redo (Ctrl+Y)">'+ic('redo')+'</button>'+
         '</div>'+
@@ -1035,13 +1275,16 @@ function build(){
           '<div class="rd-srcpane"></div>'+
         '</section>'+
         '<section class="rd-step"><h3><b>2</b>Trace the roof</h3>'+
-          '<div class="rd-row"><button type="button" class="rd-btn" data-tool="roof">⬠ Roof face <kbd>R</kbd></button><button type="button" class="rd-btn ghost" data-tool="obs">⛒ Obstruction <kbd>O</kbd></button></div>'+
+          '<div class="rd-row"><button type="button" class="rd-btn" data-tool="roof">⬠ Roof face <kbd>R</kbd></button><button type="button" class="rd-btn ghost" data-tool="split">✂ Split <kbd>S</kbd></button><button type="button" class="rd-btn ghost" data-tool="obs">⛒ Obstruction <kbd>O</kbd></button></div>'+
+          '<p class="rd-fine">Trace the whole roof outline, then pick its shape (gable, hip…) to split it into slopes. For complex roofs, trace each slope or cut along ridges and valleys with Split.</p>'+
           '<div class="rd-list"></div><div class="rd-editor"></div>'+
         '</section>'+
         '<section class="rd-step"><h3><b>3</b>Lay out panels</h3>'+
           '<div class="rd-module"></div>'+
           '<div class="rd-row"><button type="button" class="rd-btn primary" data-rd="auto">⚡ Auto-fit target</button><button type="button" class="rd-btn" data-rd="max">▦ Fill roof</button></div>'+
-          '<label class="rd-check"><input type="checkbox" class="rd-shadeopt"><span>Keep panels out of obstruction shade, 9 AM–3 PM in every season</span></label>'+
+          '<label class="rd-check"><input type="checkbox" class="rd-shadeopt"><span>Skip shaded spots — year-round shadows from obstructions, cast on the sloped roof</span></label>'+
+          '<div class="rd-field rd-minacc"><label>Minimum solar access <output class="rd-minacc-out"></output></label><input type="range" class="rd-minacc-in" min="0.7" max="1" step="0.01" aria-label="Minimum solar access"></div>'+
+          '<label class="rd-check"><input type="checkbox" class="rd-heatopt"><span>Show solar yield map (orientation × shade)</span></label>'+
           '<div class="rd-row"><button type="button" class="rd-btn ghost" data-tool="add">＋ Add <kbd>A</kbd></button><button type="button" class="rd-btn ghost" data-tool="erase">⌫ Erase <kbd>E</kbd></button><button type="button" class="rd-btn ghost" data-rd="clear">Clear</button></div>'+
           '<div class="rd-fit"></div>'+
         '</section>'+
@@ -1098,15 +1341,20 @@ function build(){
     if(s==='photo' && !S.photo){ buildSrcPane(); var fi=UI.srcpane.querySelector('.rd-file'); if(fi) fi.click(); }
     changed(); buildSrcPane();
   }); });
+  var minIn=view.querySelector('.rd-minacc-in'), minOut=view.querySelector('.rd-minacc-out'), heatOpt=view.querySelector('.rd-heatopt');
+  function syncShadeUI(){ minIn.value=String(S.opt.minAccess||0.9); minOut.textContent=Math.round((S.opt.minAccess||0.9)*100)+'%'; heatOpt.checked=!!S.opt.heat; view.querySelector('.rd-minacc').style.opacity=S.opt.shade?'1':'.45'; minIn.disabled=!S.opt.shade; }
+  UI.syncShade=syncShadeUI;
+  minIn.addEventListener('input',function(){ S.opt.minAccess=parseFloat(minIn.value); capCache.key=''; syncShadeUI(); if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); });
+  heatOpt.addEventListener('change',function(){ S.opt.heat=heatOpt.checked; persist(); req(); });
   var shadeOpt=view.querySelector('.rd-shadeopt'); shadeOpt.checked=!!S.opt.shade;
-  shadeOpt.addEventListener('change',function(){ S.opt.shade=shadeOpt.checked; capCache.key=''; if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); });
+  shadeOpt.addEventListener('change',function(){ S.opt.shade=shadeOpt.checked; capCache.key=''; syncShadeUI(); if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); });
   var sunOpt=view.querySelector('.rd-sunopt'), month=view.querySelector('.rd-month'), hour=view.querySelector('.rd-hour'), hout=view.querySelector('.rd-hour-out');
   function syncSun(){ sunOpt.checked=!!S.sun.on; month.value=String(S.sun.month); hour.value=String(S.sun.hour); var s=sunNow(); hout.textContent=hourLabel(S.sun.hour)+' · sun '+Math.max(0,Math.round(s.el/D))+'° '+compass(s.az/D); }
   UI.syncSun=syncSun;
   sunOpt.addEventListener('change',function(){ S.sun.on=sunOpt.checked; syncSun(); req(); persist(); });
   month.addEventListener('change',function(){ S.sun.month=+month.value; S.sun.on=true; syncSun(); req(); persist(); });
   hour.addEventListener('input',function(){ S.sun.hour=+hour.value; S.sun.on=true; syncSun(); req(); persist(); });
-  syncSun();
+  syncSun(); syncShadeUI();
   setTool('select');
   return true;
 }
@@ -1145,12 +1393,18 @@ function buildEditor(force){
   if(!force && key===editorKey) { refreshEditorLabels(); return; }
   editorKey=key;
   if(!so || sel.t==='panel'){
-    UI.editor.innerHTML=sel && sel.t==='panel' ? '<div class="rd-card"><div class="rd-card-h">Panel</div><p class="rd-fine">Drag to move it along the roof grid. Delete removes it.</p><button type="button" class="rd-btn ghost" data-rd="del-sel">Remove panel</button></div>' : '';
+    var pn=sel && sel.t==='panel' ? selObj() : null, ppl=pn ? planeById(pn.pl) : null;
+    UI.editor.innerHTML=pn ? '<div class="rd-card"><div class="rd-card-h">Panel on '+esc(ppl ? ppl.name : '—')+'</div>'+
+      '<div class="rd-stats"><div><span>Orientation</span><b>'+Math.round((pn.orf==null?1:pn.orf)*100)+'%</b></div><div><span>Solar access</span><b class="'+((pn.acc==null?1:pn.acc)>=(S.opt.minAccess||0.9)?'good':'warn')+'">'+Math.round((pn.acc==null?1:pn.acc)*100)+'%</b></div>'+
+      '<div><span>Solar yield</span><b>'+Math.round((pn.orf==null?1:pn.orf)*(pn.acc==null?1:pn.acc)*100)+'%</b></div><div><span>Slope</span><b>'+(ppl?mountTilt(ppl)+'° '+compass(ppl.az):'—')+'</b></div></div>'+
+      '<p class="rd-fine">Drag to move it along the roof grid. Delete removes it.</p><button type="button" class="rd-btn ghost" data-rd="del-sel">Remove panel</button></div>' : '';
     return;
   }
   if(sel.t==='plane'){
     UI.editor.innerHTML='<div class="rd-card">'+
       '<div class="rd-card-h"><input class="rd-name" value="'+esc(so.name)+'" aria-label="Roof face name"><button type="button" class="rd-mini danger" data-rd="del-sel" title="Delete roof face">Delete</button></div>'+
+      '<div class="rd-field"><label>Roof shape <span class="rd-lab-note">splits this outline into slopes</span></label><div class="rd-seg sm rd-shapes">'+
+        '<button type="button" data-shape="flat" title="Flat / concrete deck — tilted racks">▭ Flat</button><button type="button" data-shape="shed" title="One slope">◿ Shed</button><button type="button" data-shape="gable" title="Two slopes meeting at a ridge">⌂ Gable</button><button type="button" data-shape="hip" title="Slopes on every side">⬠ Hip</button></div></div>'+
       slider('tilt','Roof pitch',0,45,1,so.tilt,'°')+
       '<div class="rd-field"><label>Facing (downslope) <output data-o="az"></output></label><div class="rd-az"><input type="range" data-f="az" min="0" max="359" step="1" value="'+so.az+'"><button type="button" class="rd-mini" data-rd="flip" title="Face the opposite way">Flip</button></div></div>'+
       slider('setback','Edge setback',0,1.5,0.05,so.setback,' m')+
@@ -1185,6 +1439,7 @@ function bindEditor(so){
       refreshEditorLabels();
     });
   });
+  ed.querySelectorAll('[data-shape]').forEach(function(b){ b.addEventListener('click',function(){ applyShape(so,b.getAttribute('data-shape')); }); });
   ed.querySelectorAll('[data-v]').forEach(function(b){ b.addEventListener('click',function(){
     var kv=b.getAttribute('data-v').split(':'); softCheckpoint(); so[kv[0]]=kv[1];
     S.panels.forEach(function(p){ if(p.pl===so.id) p.o=so.orient; });
@@ -1212,7 +1467,8 @@ function refreshEditorLabels(){
     var st=ed.querySelector('[data-o="planestats"]');
     if(st){ var a=Math.abs(area(pl.pts)), f=planeFactor(pl), cnt=S.panels.filter(function(p){ return p.pl===pl.id; }).length;
       st.innerHTML='<div><span>Plan area</span><b>'+fmt(a,1)+' m²</b></div><div><span>Sloped area</span><b>'+fmt(a/Math.cos((pl.mount==='rack'?0:pl.tilt)*D),1)+' m²</b></div>'+
-        '<div><span>Orientation yield</span><b class="'+(f>=0.95?'good':(f>=0.85?'ok':'warn'))+'">'+Math.round(f*100)+'%</b></div><div><span>Panels here</span><b>'+cnt+'</b></div>'; }
+        '<div><span>Facing yield</span><b class="'+(f>=0.95?'good':(f>=0.85?'ok':'warn'))+'">'+Math.round(f*100)+'%</b></div><div><span>Panels here</span><b>'+cnt+'</b></div>'+
+        (hasShaders() ? '<div><span>Shade-free share</span><b>'+Math.round(faceAccess(pl)*100)+'%</b></div><div><span>Annual shade loss</span><b>'+Math.round((1-faceAccess(pl))*100)+'%</b></div>' : ''); }
   }
 }
 function buildModule(force){
@@ -1234,7 +1490,7 @@ function updateList(){
   if(!UI.list) return;
   var h='';
   S.planes.forEach(function(pl){ var cnt=S.panels.filter(function(p){ return p.pl===pl.id; }).length, on=sel && sel.t==='plane' && sel.id===pl.id;
-    h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-plane" data-id="'+pl.id+'"><i class="sw roof"></i><b>'+esc(pl.name)+'</b><span>'+mountTilt(pl)+'° '+compass(pl.az)+' · '+fmt(Math.abs(area(pl.pts)),0)+' m² · '+cnt+' panels</span></button>'; });
+    h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-plane" data-id="'+pl.id+'"><i class="sw roof"></i><b>'+esc(pl.name)+'</b><span>'+(pl.mount==='rack'?'flat · racks ':'')+mountTilt(pl)+'° '+compass(pl.az)+' · '+fmt(Math.abs(area(pl.pts)),0)+' m² · '+cnt+' panels</span></button>'; });
   S.obs.forEach(function(o){ var on=sel && sel.t==='obs' && sel.id===o.id;
     h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-obs" data-id="'+o.id+'"><i class="sw obs"></i><b>'+esc(o.name)+'</b><span>'+fmt(o.h,1)+' m high · keep '+fmt(o.buf,2)+' m clear</span></button>'; });
   UI.list.innerHTML=h || '<p class="rd-fine">No roof traced yet. Press <kbd>R</kbd> and click each corner of one roof face. Trace each slope separately so pitch and facing are right.</p>';
@@ -1263,7 +1519,7 @@ function updateKpis(){
   set('panels', o.n+(E.target?'<small> / '+E.target+'</small>':''), E.target ? (o.n===E.target ? 'matches sized system' : (o.n<E.target ? (E.target-o.n)+' short of sizing' : (o.n-E.target)+' over sizing')) : '', E.target && o.n===E.target ? 'good' : (o.n && E.target && o.n<E.target ? 'warn' : ''));
   set('kwp', fmt(o.kwp,2)+' kWp', E.kwp ? 'sized: '+fmt(E.kwp,2)+' kWp' : '');
   set('area', o.planArea ? fmt(o.planArea,0)+' m²' : '—', o.planArea ? fmt(o.slopeArea,0)+' m² sloped · '+S.planes.length+' face'+(S.planes.length>1?'s':'') : 'trace the roof');
-  set('yield', o.n ? Math.round(o.factor*100)+'%' : '—', o.n ? 'vs ideal tilt & facing here' : '', o.n ? (o.factor>=0.95?'good':(o.factor>=0.85?'':'warn')) : '');
+  set('yield', o.n ? Math.round(o.factor*100)+'%' : '—', o.n ? 'facing '+Math.round(o.orient*100)+'% × shade '+Math.round(o.access*100)+'%' : '', o.n ? (o.factor>=0.95?'good':(o.factor>=0.85?'':'warn')) : '');
   set('save', o.n && o.savMo ? peso(o.savMo)+'<small>/mo</small>' : '—', o.n && o.savMo ? 'orientation-adjusted · '+peso(o.savYr)+'/yr' : (E.rate ? '' : 'set the tariff in the calculator'));
 }
 var sideT=null;
@@ -1305,6 +1561,7 @@ function buildPresent(){
         '<button type="button" class="rd-pv-btn" data-pv="compare">◐ Before / after</button>'+
         '<button type="button" class="rd-pv-btn" data-pv="sun">☀ Play a sunny day</button>'+
         '<button type="button" class="rd-pv-btn" data-pv="tilt">⛰ 3D tilt</button>'+
+        '<button type="button" class="rd-pv-btn" data-pv="heat">▦ Solar yield map</button>'+
         '<button type="button" class="rd-pv-btn" data-pv="png">⬇ Save image</button>'+
       '</div>'+
       '<p class="rd-pv-fine">Indicative layout drawn on aerial imagery. Savings use the FDG calculator’s monthly offset at your current tariff, adjusted for this roof’s tilt and facing; actual results vary with weather, usage and shading. Final layout follows the site survey.</p>'+
@@ -1318,6 +1575,7 @@ function buildPresent(){
     if(a==='compare'){ present.compare=!present.compare; present.swipe=present.compare ? present.W*0.5 : null; b.classList.toggle('on',present.compare); el.classList.toggle('comparing',present.compare); req(); }
     else if(a==='tilt'){ present.tilt=!present.tilt; b.classList.toggle('on',present.tilt); el.classList.toggle('tilted',present.tilt); }
     else if(a==='sun'){ playSun(b); }
+    else if(a==='heat'){ present.heat=!present.heat; b.classList.toggle('on',present.heat); req(); }
     else if(a==='png') exportPNG();
   }); });
   var cv=present.cv;
@@ -1372,13 +1630,13 @@ function fillPresent(){
     ['Est. yearly savings', o.savYr ? peso(o.savYr) : '—', o.offsetAdj ? fmt(o.offsetAdj*12,0)+' kWh/yr from solar' : ''],
     ['Simple payback', o.payback ? fmt(o.payback,1)+' years' : '—', o.payback ? 'on '+peso(E.cost)+' investment' : (o.matches ? '' : 'shown when the roof matches the quote')],
     ['CO₂ avoided', o.co2 ? fmt(o.co2,1)+' t/yr' : '—', o.co2 ? '≈ '+Math.round(o.co2*1000/22)+' trees each year' : ''],
-    ['Roof orientation', Math.round(o.factor*100)+'%', 'of ideal tilt & facing here']
+    ['Solar yield on this roof', Math.round(o.factor*100)+'%', 'facing '+Math.round(o.orient*100)+'% × year-round shade '+Math.round(o.access*100)+'%']
   ];
   el.querySelector('.rd-pv-grid').innerHTML=cells.map(function(c){ return '<div class="rd-pv-cell"><span>'+c[0]+'</span><b>'+c[1]+'</b><i>'+esc(c[2])+'</i></div>'; }).join('');
 }
 function drawPresent(){
   if(!present.open || !present.view) return;
-  render({ctx:present.ctx, W:present.W, H:present.H, dpr:present.dpr, view:present.view, clean:true, swipe:present.swipe, sunOn:present.anim ? true : null});
+  render({ctx:present.ctx, W:present.W, H:present.H, dpr:present.dpr, view:present.view, clean:true, swipe:present.swipe, sunOn:present.anim ? true : null, heat:!!present.heat});
   var sunEl=present.el.querySelector('.rd-pv-sun');
   if(present.anim){ var s=sunNow(); sunEl.textContent='☀ '+hourLabel(S.sun.hour)+' · '+MONTHS[S.sun.month-1]+' 21 · sun '+Math.max(0,Math.round(s.el/D))+'°'; sunEl.classList.add('show'); }
   else sunEl.classList.remove('show');
@@ -1426,6 +1684,59 @@ function exportPNG(){
   var a=document.createElement('a'); var nm=(E.client||'client').replace(/[^\w\-]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'client';
   a.href=url; a.download='fdg-solar-roof-'+nm+'.png'; document.body.appendChild(a); a.click(); a.remove();
   toast('Image saved: '+a.download);
+}
+
+/* ── PDF quote section ─────────────────────────────────────── */
+function pdfCanvas(W,H,noImagery){            // W×H in CSS px, drawn at 2× for print
+  var cv=document.createElement('canvas'); cv.width=W*2; cv.height=H*2;
+  render({ctx:cv.getContext('2d'), W:W, H:H, dpr:2, view:fitView(W,H,0.1), clean:true, faceLabels:true, labelSize:11, noImagery:noImagery});
+  return cv;
+}
+function tilesReady(timeout){
+  return new Promise(function(resolve){
+    if(!S.site || (S.src==='photo' && S.photo)){ resolve(); return; }
+    var t0=Date.now();
+    (function poll(){
+      var cvT=document.createElement('canvas'); cvT.width=1520; cvT.height=912;
+      var r={ctx:cvT.getContext('2d'), W:760, H:456, dpr:2, view:fitView(760,456,0.1), clean:true, thumb:true, missing:0};
+      render(r);
+      if(!r.missing || Date.now()-t0>=timeout) resolve(); else setTimeout(poll,120);
+    })();
+  });
+}
+function pctTxt(v){ return Math.round(v*100)+'%'; }
+async function pdfSection(){
+  validatePanels();
+  var o=outcome(); if(!o.n) return '';
+  await tilesReady(1800);
+  var url='', note='';
+  try{ url=pdfCanvas(760,456,false).toDataURL('image/jpeg',0.86); }
+  catch(e){ try{ url=pdfCanvas(760,456,true).toDataURL('image/jpeg',0.86); note='Aerial imagery left out: the selected imagery source does not allow it to be exported.'; }catch(e2){ url=''; } }
+  var shaders=hasShaders(), sp=o.sp;
+  var rows=S.planes.map(function(pl){
+    var mine=S.panels.filter(function(p){ return p.pl===pl.id; }); if(!mine.length) return '';
+    var acc=0; mine.forEach(function(p){ acc+=(p.acc==null?1:p.acc); }); acc/=mine.length;
+    var f=planeFactor(pl), pitch=pl.mount==='rack' ? 'Flat roof · racks at '+pl.rackTilt+'°' : pl.tilt+'° ('+fmt(Math.tan(pl.tilt*D)*12,1)+'/12)';
+    return '<tr><td>'+esc(pl.name)+'</td><td>'+pitch+'</td><td>'+compass(pl.az)+' · '+Math.round(pl.az)+'°</td><td style="text-align:center;">'+mine.length+'</td>'+
+      '<td style="text-align:right;">'+fmt(mine.length*sp.watt/1000,2)+' kWp</td><td style="text-align:center;">'+pctTxt(f)+'</td><td style="text-align:center;">'+(shaders?pctTxt(acc):'—')+'</td><td style="text-align:center;font-weight:800;">'+pctTxt(f*acc)+'</td></tr>';
+  }).join('');
+  var box=function(k,v,sub,accent){ return '<div style="background:'+(accent?'#fffbeb':'#f8fafc')+';border:1px solid '+(accent?'#fcd34d':'#e2e8f0')+';border-radius:5pt;padding:6pt 8pt;">'+
+    '<div style="font-size:7pt;letter-spacing:.06em;text-transform:uppercase;color:#64748b;font-weight:700;">'+k+'</div><div style="font-size:13pt;font-weight:900;color:#0f172a;margin-top:1pt;">'+v+'</div>'+(sub?'<div style="font-size:7.5pt;color:#64748b;">'+sub+'</div>':'')+'</div>'; };
+  var faces=S.planes.filter(function(pl){ return S.panels.some(function(p){ return p.pl===pl.id; }); }).length;
+  var src=S.src==='photo' && S.photo ? ATTR.photo : (S.src==='google' && S.gshot && S.gshot.ok ? ATTR.google+' · '+ATTR.esri : ATTR.esri);
+  return '<h2>Your Roof Layout</h2>'+
+    '<p style="font-size:8.5pt;color:#64748b;margin-top:0;">'+o.n+' panels laid out on aerial imagery of '+esc(siteText(o.E)||'the property')+'. Rows follow each roof slope; edges, ridges and obstructions keep clear setbacks'+(shaders?', and year-round obstruction shading was checked on the sloped roof surface':'')+'.</p>'+
+    (url ? '<div style="border:1px solid #e2e8f0;border-radius:6pt;overflow:hidden;"><img src="'+url+'" alt="Solar panel layout on the client roof" style="display:block;width:100%;height:auto;"></div>' : '')+
+    '<div style="font-size:7pt;color:#94a3b8;margin-top:2pt;">'+esc(src)+(note?' · '+esc(note):'')+'</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6pt;margin-top:8pt;">'+
+      box('Panels on the roof', o.n+' × '+sp.watt+' W', o.E.target ? (o.n===o.E.target ? 'matches the sized system' : 'sized system: '+o.E.target) : '', true)+
+      box('Array capacity', fmt(o.kwp,2)+' kWp', faces+' roof slope'+(faces>1?'s':'')+' used')+
+      box('Solar yield', pctTxt(o.factor), 'facing '+pctTxt(o.orient)+' × shade '+pctTxt(o.access))+
+      box('Roof area traced', fmt(o.slopeArea,0)+' m²', fmt(o.planArea,0)+' m² seen from above')+
+    '</div>'+
+    '<table style="margin-top:8pt;"><thead><tr><th>Roof slope</th><th>Pitch</th><th>Facing</th><th style="text-align:center;">Panels</th><th style="text-align:right;">Capacity</th><th style="text-align:center;">Facing yield</th><th style="text-align:center;">Shade-free</th><th style="text-align:center;">Solar yield</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    '<div class="info-block" style="font-size:8pt;line-height:1.5;">Facing yield compares each slope’s tilt and direction with the best possible at this latitude. Shade-free is the share of yearly sunlight on the panels not blocked by the obstructions marked on the plan (hourly, 12 days a year). '+
+    'This is a proposal layout from aerial imagery: final panel positions, setbacks and structural attachment are confirmed by FDG’s site survey before installation.</div>';
 }
 
 /* ── mirrors (quotation thumbnail) ─────────────────────────── */
@@ -1479,6 +1790,8 @@ window.FDGRoof={
   onChange:function(fn){ if(typeof fn==='function') listeners.push(fn); },
   open:function(){ openView(); },
   useInQuote:useInQuote,
+  pdfSection:pdfSection,
+  warm:function(){ return tilesReady(0); },
   refresh:function(){ req(); }
 };
 
