@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    FDG Solar Visayas — System Design View
    Presentation-layer only. No logic, no DOM mutations.
+   v2.0.0 — Interactive features upgrade
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── Design View Layout ─────────────────────────────────────── */
@@ -181,6 +182,40 @@
   padding: 20px;
 }
 
+/* ── Collapsible Cards ─────────────────────────────────────── */
+.sd-collapse-chevron {
+  margin-left: auto;
+  font-size: 16px;
+  color: #64748b;
+  transition: transform 0.3s ease;
+  flex-shrink: 0;
+  user-select: none;
+}
+.sd-collapsible .sd-card-header {
+  user-select: none;
+}
+.sd-collapsible .sd-card-header:hover .sd-collapse-chevron {
+  color: #21c7e8;
+}
+.sd-collapsible .sd-collapsible-body {
+  max-height: 2000px;
+  overflow: hidden;
+  transition: max-height 0.5s cubic-bezier(0.4, 0, 0.2, 1), padding 0.3s ease, opacity 0.3s ease;
+  opacity: 1;
+}
+.sd-collapsible.collapsed .sd-collapsible-body {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+}
+.sd-collapsible.collapsed .sd-collapse-chevron {
+  transform: rotate(-90deg);
+}
+.sd-collapsible.collapsed .sd-card-header {
+  border-bottom-color: transparent;
+}
+
 /* ── System Architecture Diagram ────────────────────────────── */
 .sd-arch-svg {
   width: 100%;
@@ -238,7 +273,7 @@
   100% { offset-distance: 100%; opacity: 0; }
 }
 
-/* ── Panel Layout ───────────────────────────────────────────── */
+/* ── Panel Layout (interactive) ────────────────────────────── */
 .sd-panel-grid {
   display: grid;
   gap: 3px;
@@ -253,14 +288,15 @@
   background: linear-gradient(135deg, rgba(33,199,232,0.25), rgba(33,199,232,0.15));
   border: 1px solid rgba(33,199,232,0.35);
   position: relative;
-  transition: all 0.2s;
-  cursor: default;
+  transition: all 0.25s ease;
+  cursor: pointer;
 }
 .sd-panel-cell:hover {
   background: linear-gradient(135deg, rgba(33,199,232,0.4), rgba(33,199,232,0.25));
   border-color: rgba(33,199,232,0.6);
-  transform: scale(1.05);
-  z-index: 1;
+  transform: scale(1.08);
+  z-index: 2;
+  box-shadow: 0 0 12px rgba(33,199,232,0.3);
 }
 .sd-panel-cell .sd-panel-busbar {
   position: absolute;
@@ -271,8 +307,41 @@
   background: rgba(255,255,255,0.15);
   transform: translateY(-50%);
 }
+.sd-panel-cell .sd-panel-num {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 7px;
+  font-family: var(--mono, 'JetBrains Mono', monospace);
+  color: rgba(255,255,255,0.3);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+.sd-panel-cell:hover .sd-panel-num {
+  opacity: 1;
+  color: rgba(255,255,255,0.8);
+}
 .sd-panel-cell.string-a { border-color: rgba(245,158,11,0.5); background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(245,158,11,0.1)); }
 .sd-panel-cell.string-b { border-color: rgba(33,199,232,0.5); background: linear-gradient(135deg, rgba(33,199,232,0.2), rgba(33,199,232,0.1)); }
+
+.sd-panel-cell.sd-panel-active {
+  border-color: #fff !important;
+  box-shadow: 0 0 16px rgba(255,255,255,0.2);
+  transform: scale(1.1);
+  z-index: 3;
+}
+.sd-panel-cell.sd-panel-active .sd-panel-num {
+  opacity: 1;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+.sd-panel-cell.sd-panel-dimmed {
+  opacity: 0.25;
+  transform: scale(0.95);
+}
 
 .sd-panel-legend {
   display: flex;
@@ -281,12 +350,68 @@
   font-size: 11px;
   color: var(--text2, #94a3b8);
 }
+.sd-panel-legend-btn {
+  transition: all 0.2s;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.sd-panel-legend-btn:hover {
+  background: rgba(255,255,255,0.05);
+}
+.sd-panel-legend-btn.sd-legend-active {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+}
 .sd-panel-legend-dot {
   width: 8px;
   height: 8px;
   border-radius: 2px;
   display: inline-block;
   margin-right: 5px;
+}
+
+.sd-panel-info {
+  margin-top: 10px;
+  padding: 0 16px;
+  font-size: 11px;
+  font-family: var(--mono, 'JetBrains Mono', monospace);
+  color: #94a3b8;
+  opacity: 0;
+  height: 0;
+  overflow: hidden;
+  transition: all 0.3s ease;
+  background: rgba(255,255,255,0.03);
+  border-radius: 6px;
+}
+.sd-panel-info.visible {
+  opacity: 1;
+  height: auto;
+  padding: 10px 16px;
+  margin-top: 10px;
+}
+
+/* ── Chart Tooltip ─────────────────────────────────────────── */
+.sd-chart-tooltip {
+  position: absolute;
+  background: rgba(13,21,38,0.95);
+  border: 1px solid rgba(33,199,232,0.4);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 11px;
+  color: #e2e8f0;
+  line-height: 1.6;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.15s, transform 0.15s;
+  z-index: 100;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  white-space: nowrap;
+}
+.sd-chart-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* ── Financial Charts ───────────────────────────────────────── */
@@ -300,9 +425,24 @@
   gap: 6px;
   height: 160px;
   padding: 0 4px;
+  position: relative;
+}
+.sd-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  height: 100%;
+  justify-content: flex-end;
+  position: relative;
+}
+.sd-bar-col:hover .sd-bar {
+  filter: brightness(1.4);
+  box-shadow: 0 -4px 12px rgba(16,185,129,0.3);
 }
 .sd-bar {
-  flex: 1;
+  flex: none;
   border-radius: 4px 4px 0 0;
   min-height: 4px;
   position: relative;
@@ -312,6 +452,12 @@
 .sd-bar:hover { filter: brightness(1.3); }
 .sd-bar.savings { background: linear-gradient(to top, rgba(16,185,129,0.6), rgba(16,185,129,0.9)); }
 .sd-bar.cost    { background: linear-gradient(to top, rgba(239,68,68,0.3), rgba(239,68,68,0.5)); }
+.sd-bar-month {
+  font-size: 8px;
+  text-align: center;
+  color: #64748b;
+  margin-top: 4px;
+}
 .sd-bar-label {
   position: absolute;
   bottom: -20px;
@@ -328,6 +474,330 @@
   font-size: 9px;
   color: var(--text3, #64748b);
   font-family: var(--mono, 'JetBrains Mono', monospace);
+}
+
+/* ── 24-Hour Energy Flow ───────────────────────────────────── */
+.sd-energy-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.sd-energy-svg text {
+  font-family: var(--body, 'DM Sans', sans-serif);
+}
+.sd-energy-legend {
+  display: flex;
+  gap: 20px;
+  padding: 12px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+  justify-content: center;
+}
+.sd-legend-line {
+  display: inline-block;
+  width: 20px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.sd-legend-line.dashed {
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0px,
+    currentColor 4px,
+    transparent 4px,
+    transparent 7px
+  );
+  background-color: transparent !important;
+}
+
+/* ── Financial Scenario Sliders ────────────────────────────── */
+.sd-scenario-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+.sd-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sd-slider-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+.sd-slider-val {
+  font-family: var(--mono, 'JetBrains Mono', monospace);
+  font-size: 13px;
+  font-weight: 800;
+  color: #f59e0b;
+  background: rgba(245,158,11,0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+.sd-slider-range {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  color: #64748b;
+}
+.sd-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #1e293b, rgba(245,158,11,0.3));
+  outline: none;
+  cursor: pointer;
+}
+.sd-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 3px solid #0d1526;
+  box-shadow: 0 0 0 2px rgba(245,158,11,0.3), 0 2px 8px rgba(0,0,0,0.3);
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.sd-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 4px rgba(245,158,11,0.4), 0 4px 16px rgba(0,0,0,0.4);
+}
+.sd-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 3px solid #0d1526;
+  box-shadow: 0 0 0 2px rgba(245,158,11,0.3);
+  cursor: pointer;
+}
+
+.sd-scenario-results {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.sd-scenario-stat {
+  text-align: center;
+  padding: 14px 8px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 10px;
+  transition: all 0.3s;
+}
+.sd-scenario-stat:hover {
+  background: rgba(255,255,255,0.04);
+  border-color: rgba(245,158,11,0.2);
+}
+.sd-scenario-stat-label {
+  font-size: 9px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+}
+.sd-scenario-stat-value {
+  font-family: var(--display, 'Syne', sans-serif);
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+}
+.sd-scenario-stat-value.green { color: #10b981; }
+.sd-scenario-stat-value.gold  { color: #f59e0b; }
+.sd-scenario-stat-value.cyan  { color: #21c7e8; }
+
+.sd-scenario-chart {
+  position: relative;
+  height: 140px;
+}
+.sd-scenario-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 100%;
+  padding: 0 2px;
+}
+.sd-scenario-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  height: 100%;
+  justify-content: flex-end;
+}
+.sd-scenario-bar {
+  border-radius: 2px 2px 0 0;
+  min-height: 2px;
+  background: linear-gradient(to top, rgba(245,158,11,0.4), rgba(245,158,11,0.7));
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.sd-scenario-bar.profit {
+  background: linear-gradient(to top, rgba(16,185,129,0.5), rgba(16,185,129,0.85));
+}
+.sd-scenario-bar-col:hover .sd-scenario-bar {
+  filter: brightness(1.4);
+}
+.sd-scenario-bar-yr {
+  font-size: 8px;
+  text-align: center;
+  color: #64748b;
+  height: 14px;
+  line-height: 14px;
+}
+.sd-scenario-inv-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed rgba(239,68,68,0.6);
+  pointer-events: none;
+}
+.sd-scenario-inv-line span {
+  position: absolute;
+  right: 4px;
+  top: -18px;
+  font-size: 9px;
+  font-family: var(--mono, 'JetBrains Mono', monospace);
+  color: #ef4444;
+  white-space: nowrap;
+}
+
+/* ── Bill Comparison ───────────────────────────────────────── */
+.sd-bill-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sd-bill-toggle {
+  display: flex;
+  gap: 4px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 8px;
+  padding: 3px;
+}
+.sd-bill-btn {
+  flex: 1;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.25s;
+  font-family: var(--body, 'DM Sans', sans-serif);
+}
+.sd-bill-btn:hover {
+  color: #e2e8f0;
+  background: rgba(255,255,255,0.04);
+}
+.sd-bill-btn.active {
+  background: rgba(33,199,232,0.15);
+  color: #21c7e8;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+}
+
+.sd-bill-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sd-bill-bar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: all 0.3s;
+}
+.sd-bill-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+.sd-bill-bar-track {
+  position: relative;
+  height: 36px;
+  background: rgba(255,255,255,0.03);
+  border-radius: 8px;
+  overflow: visible;
+}
+.sd-bill-bar-fill {
+  height: 100%;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  min-width: 80px;
+  transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.sd-bill-bar-fill.red {
+  background: linear-gradient(90deg, rgba(239,68,68,0.6), rgba(239,68,68,0.3));
+}
+.sd-bill-bar-fill.green {
+  background: linear-gradient(90deg, rgba(16,185,129,0.7), rgba(16,185,129,0.3));
+}
+.sd-bill-bar-fill span {
+  font-family: var(--display, 'Syne', sans-serif);
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+.sd-bill-savings-tag {
+  position: absolute;
+  right: -50px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 800;
+  color: #10b981;
+  font-family: var(--display, 'Syne', sans-serif);
+  animation: sd-savings-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: 0.5s;
+}
+@keyframes sd-savings-pop {
+  from { opacity: 0; transform: translateY(-50%) scale(0.6); }
+  to   { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
+.sd-bill-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px;
+  padding-top: 4px;
+}
+.sd-bill-summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 8px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.05);
+  border-radius: 8px;
+}
+.sd-bill-summary-item span {
+  font-size: 9px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.sd-bill-summary-item strong {
+  font-family: var(--display, 'Syne', sans-serif);
+  font-size: 16px;
+  font-weight: 800;
 }
 
 /* ── ROI Timeline ───────────────────────────────────────────── */
@@ -539,6 +1009,9 @@
   .sd-grid-3     { grid-template-columns: 1fr; }
   .sd-eco-grid   { grid-template-columns: 1fr; }
   .sd-bar-chart  { height: 120px; }
+  .sd-scenario-controls { grid-template-columns: 1fr; }
+  .sd-scenario-results  { grid-template-columns: 1fr 1fr; }
+  .sd-bill-summary { grid-template-columns: 1fr; }
   #view-design .design-hero { padding: 20px; }
   #view-design .design-hero-title { font-size: 22px; }
   #view-design .design-hero-badge { position: static; margin-top: 12px; display: inline-flex; }
