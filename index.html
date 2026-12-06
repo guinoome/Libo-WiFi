@@ -928,6 +928,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
 </style>
 
 <link rel="stylesheet" href="./resources/remaster-rev37.css?v=3.7.4" data-fdg-remaster="rev37">
+<link rel="stylesheet" href="./resources/solar-design.css?v=1.0.0" data-fdg-design="solar">
 </head>
 <body class="">
 
@@ -958,6 +959,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
     </div>
     <div class="nav">
       <div class="nav-item active" onclick="switchView(&#39;view-calc&#39;, this)"><span class="nav-icon">🔢</span>Eng. Calculators</div>
+      <div class="nav-item" onclick="switchView(&#39;view-design&#39;, this)"><span class="nav-icon">📐</span>System Design</div>
       <div class="nav-item" onclick="switchView(&#39;view-quote&#39;, this)"><span class="nav-icon">📄</span>Quotation Generator</div>
       <div class="nav-item" onclick="switchView(&#39;view-battery&#39;, this)"><span class="nav-icon">🗄️</span>Hardware Database</div>
       <div class="nav-item" onclick="switchView(&#39;view-history&#39;, this)"><span class="nav-icon">📋</span>Quote History</div>
@@ -972,6 +974,8 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
   </div>
 
   <div class="main">
+
+    <div id="view-design" class="view-section"></div>
 
     <div id="view-quote" class="view-section">
       <div class="page-header">
@@ -2107,6 +2111,7 @@ Energy audit, Documentation, Technical Reports, Equipment Specifications</textar
       <div class="p-sig-role">Conforme: Client Printed Name, Signature &amp; Date</div>
     </div>
   </div>
+
 
 </div>
 
@@ -9257,5 +9262,6 @@ async function clearAllSLDPhotos() {
 </div>
 
 
+<script defer src="./resources/solar-design.js?v=1.0.2" data-fdg-design="solar"></script>
 <script defer src="./resources/remaster-rev37.js?v=3.7.4" data-fdg-remaster="rev37"></script>
 </body></html>
