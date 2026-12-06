@@ -145,7 +145,7 @@
           '</div>'+
         '</div>'+
         '<aside class="fdg-r37-live-card">'+
-          '<div class="fdg-r37-live-head"><strong>Recommended Configuration</strong><span class="fdg-r37-live-state">Optimal</span></div>'+
+          '<div class="fdg-r37-live-head"><strong>Recommended Configuration</strong><span class="fdg-r37-live-state" id="r37HeroState">Checking</span></div>'+
           '<div class="fdg-r37-live-grid">'+
             '<div class="fdg-r37-live-metric" data-icon="▣"><div><label>Inverter</label><strong id="r37HeroInv">—</strong></div></div>'+
             '<div class="fdg-r37-live-metric" data-icon="▦"><div><label>PV Array</label><strong id="r37HeroPV">—</strong></div></div>'+
@@ -226,7 +226,7 @@
           '<rect x="34" y="63" width="24" height="22" fill="#f6c64d" stroke="#f6c64d"/>'+
         '</g>'+
         '<text id="r37SvgLoad" class="r37-value" x="383" y="175" text-anchor="middle">—</text>'+
-        '<text class="r37-label" x="383" y="190" text-anchor="middle">To loads / daily equivalent</text>'+
+        '<text class="r37-label" x="383" y="190" text-anchor="middle">Direct daytime load</text>'+
       '</g>'+
       '<g class="r37-node" data-node="battery" tabindex="0" role="button" aria-label="Battery bank details">'+hit(503,48,78,132)+
         '<g transform="translate(521,63)">'+
@@ -322,14 +322,14 @@
         '</div>'+
       '</div>'+
       '<div class="fdg-r37-panel outputs-panel">'+
-        '<div class="fdg-r37-panel-head"><div><div class="fdg-r37-panel-title"><i>▥</i>System Outputs</div><div class="fdg-r37-panel-sub">Key results from the authoritative calculator</div></div></div>'+
+        '<div class="fdg-r37-panel-head"><div><div class="fdg-r37-panel-title"><i>▥</i>System Outputs</div><div class="fdg-r37-panel-sub">Key results from the authoritative calculator · select a row for details</div></div><button type="button" class="fdg-r37-copy" data-r37-copy>Copy summary</button></div>'+
         '<div class="fdg-r37-outputs">'+
-          '<div class="fdg-r37-output-row gold"><i>☀</i><div><small>PV Array Size</small></div><strong id="r37OutPV">—</strong></div>'+
-          '<div class="fdg-r37-output-row"><i>▣</i><div><small>Inverter Size</small></div><strong id="r37OutInv">—</strong></div>'+
-          '<div class="fdg-r37-output-row green"><i>▤</i><div><small>Battery Capacity</small></div><strong id="r37OutBat">—</strong></div>'+
-          '<div class="fdg-r37-output-row gold"><i>⌁</i><div><small>Daily Equivalent</small></div><strong id="r37OutDaily">—</strong></div>'+
-          '<div class="fdg-r37-output-row green"><i>↗</i><div><small>Monthly Solar Offset</small></div><strong id="r37OutSavings">—</strong></div>'+
-          '<div class="fdg-r37-output-row gold"><i>₱</i><div><small>Estimated Investment</small></div><strong id="r37OutCost">—</strong></div>'+
+          outputRow('pv','gold','☀','PV Array Size','r37OutPV')+
+          outputRow('inv','','▣','Inverter Size','r37OutInv')+
+          outputRow('bat','green','▤','Battery Bank','r37OutBat')+
+          outputRow('daily','gold','⌁','Daily Equivalent','r37OutDaily')+
+          outputRow('offset','green','↗','Monthly Solar Offset','r37OutSavings')+
+          outputRow('cost','gold','₱','Estimated Investment','r37OutCost')+
         '</div>'+
       '</div>';
 
@@ -341,6 +341,16 @@
       if(e.target.closest('[data-r37-open-core]')) focusCoreInputs();
     });
     bindFlowInteractions(dash.querySelector('.flow-panel'));
+    bindOutputs(dash.querySelector('.outputs-panel'));
+  }
+
+  function outputRow(key,tone,icon,label,valueId){
+    return '<div class="fdg-r37-output-item" data-r37-out="'+key+'">'+
+      '<button type="button" class="fdg-r37-output-row '+tone+'" aria-expanded="false" aria-controls="r37OutDetail-'+key+'">'+
+        '<i>'+icon+'</i><div><small>'+label+'</small></div><strong id="'+valueId+'">—</strong><b class="fdg-r37-chev" aria-hidden="true">›</b>'+
+      '</button>'+
+      '<div class="fdg-r37-output-detail" id="r37OutDetail-'+key+'" hidden></div>'+
+    '</div>';
   }
 
   function buildBottomCards(){
@@ -349,33 +359,71 @@
     var bottom=document.createElement('section');
     bottom.className='fdg-r37-bottom';
     bottom.innerHTML=
-      '<div class="fdg-r37-bottom-card">'+
+      '<div class="fdg-r37-bottom-card fin-card">'+
         '<h4>◉ Financial Snapshot</h4>'+
         '<div class="fdg-r37-bottom-value" id="r37FinCost">—</div>'+
         '<div class="fdg-r37-bottom-sub">Current estimated system investment</div>'+
-        '<div class="fdg-r37-mini-row"><div class="fdg-r37-mini"><small>Monthly offset</small><strong id="r37FinSavings">—</strong></div><div class="fdg-r37-mini"><small>System</small><strong id="r37FinInv">—</strong></div></div>'+
+        '<div class="fdg-r37-period" role="group" aria-label="Savings period">'+
+          '<button type="button" data-r37-period="1" aria-pressed="true">Month</button>'+
+          '<button type="button" data-r37-period="12" aria-pressed="false">Year</button>'+
+          '<button type="button" data-r37-period="120" aria-pressed="false">10 years</button>'+
+        '</div>'+
+        '<div class="fdg-r37-mini-row">'+
+          '<div class="fdg-r37-mini"><small data-r37-fin-vlabel>Solar value / month</small><strong id="r37FinValue">—</strong></div>'+
+          '<div class="fdg-r37-mini"><small data-r37-fin-klabel>Solar offset / month</small><strong id="r37FinSavings">—</strong></div>'+
+        '</div>'+
+        '<div class="fdg-r37-payback">'+
+          '<div class="fdg-r37-payback-head"><small>Simple payback</small><strong id="r37FinPayback">—</strong></div>'+
+          '<div class="fdg-r37-payback-track"><div class="fdg-r37-payback-fill" id="r37FinPaybackFill"></div></div>'+
+          '<div class="fdg-r37-payback-scale"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span><span>25 yr</span></div>'+
+        '</div>'+
+        '<div class="fdg-r37-card-note" id="r37FinNote">—</div>'+
       '</div>'+
-      '<div class="fdg-r37-bottom-card">'+
+      '<div class="fdg-r37-bottom-card balance-card">'+
         '<h4>◒ Load Balance</h4>'+
         '<div class="fdg-r37-balance">'+
           '<div class="fdg-r37-donut" id="r37Donut"><span id="r37DonutText">—</span></div>'+
-          '<div><div class="fdg-r37-bottom-value" id="r37BalanceDaily" style="font-size:15px;margin-top:0">—</div><div class="fdg-r37-bottom-sub">Selected day / night split</div><div class="fdg-r37-mini-row"><div class="fdg-r37-mini"><small>Day</small><strong id="r37DayPct">—</strong></div><div class="fdg-r37-mini"><small>Night</small><strong id="r37NightPct">—</strong></div></div></div>'+
+          '<div><div class="fdg-r37-bottom-value" id="r37BalanceDaily" style="font-size:15px;margin-top:0">—</div><div class="fdg-r37-bottom-sub">Selected day / night split · select one to see it in the day profile</div>'+
+            '<div class="fdg-r37-mini-row">'+
+              '<button type="button" class="fdg-r37-mini day" data-r37-jump="12"><small>Day</small><strong id="r37DayPct">—</strong></button>'+
+              '<button type="button" class="fdg-r37-mini night" data-r37-jump="21"><small>Night</small><strong id="r37NightPct">—</strong></button>'+
+            '</div>'+
+          '</div>'+
+        '</div>'+
+        '<div class="fdg-r37-whatif">'+
+          '<div class="fdg-r37-whatif-head"><small>What-if · daytime share</small><strong data-r37-wi-label>—</strong></div>'+
+          '<input type="range" class="fdg-r37-wi-range" min="0" max="4" step="1" value="1" aria-label="What-if daytime load share">'+
+          '<div class="fdg-r37-wi-ticks"></div>'+
+          '<div class="fdg-r37-wi-results">'+
+            '<div><small>Battery charge basis</small><strong data-r37-wi="batt">—</strong></div>'+
+            '<div><small>Solar window need</small><strong data-r37-wi="solar">—</strong></div>'+
+          '</div>'+
+          '<div class="fdg-r37-wi-foot"><span data-r37-wi-note>Preview only — your design is unchanged.</span><button type="button" data-r37-wi-apply hidden>Apply to calculator</button></div>'+
         '</div>'+
       '</div>'+
-      '<div class="fdg-r37-bottom-card">'+
+      '<div class="fdg-r37-bottom-card ready-card">'+
         '<h4>✓ Project Readiness</h4>'+
-        '<div class="fdg-r37-bottom-value" id="r37ReadyState" style="color:#53e19d">Checking…</div>'+
-        '<div class="fdg-r37-bottom-sub">Presentation status based on existing output availability</div>'+
+        '<div class="fdg-r37-ready-top"><div class="fdg-r37-bottom-value" id="r37ReadyState" style="color:#53e19d">Checking…</div><span class="fdg-r37-ready-count" id="r37ReadyCount">—</span></div>'+
+        '<div class="fdg-r37-ready-track"><div class="fdg-r37-ready-fill" id="r37ReadyFill"></div></div>'+
+        '<div class="fdg-r37-bottom-sub">Select an item to jump to it</div>'+
         '<div class="fdg-r37-checks">'+
-          '<div class="fdg-r37-check" id="r37CheckEngine"><i>✓</i><span>Engineering outputs available</span></div>'+
-          '<div class="fdg-r37-check" id="r37CheckSync"><i>✓</i><span>Quotation synchronization status</span></div>'+
-          '<div class="fdg-r37-check" id="r37CheckProfile"><i>✓</i><span>Load profile selected</span></div>'+
+          readyCheck('r37CheckEngine','engine','Engineering outputs available')+
+          readyCheck('r37CheckPV','pv','PV covers the modeled solar window')+
+          readyCheck('r37CheckProfile','profile','Load profile selected')+
+          readyCheck('r37CheckSync','sync','Quotation synchronized')+
         '</div>'+
       '</div>';
 
     var dash=root.querySelector('.fdg-r37-dashboard');
     if(dash) dash.insertAdjacentElement('afterend',bottom);
     else root.insertBefore(bottom,root.firstChild);
+    bindBottom(bottom);
+  }
+
+  function readyCheck(id,key,label){
+    return '<button type="button" class="fdg-r37-check" id="'+id+'" data-r37-check="'+key+'"'+(key==='pv'?' data-r37-keep-pin':'')+'>'+
+      '<i>✓</i><span>'+label+'<em data-r37-hint></em></span><b aria-hidden="true">→</b>'+
+    '</button>';
   }
 
   function addCoreLabel(){
@@ -533,13 +581,11 @@
     Array.prototype.forEach.call(bars,function(b){
       b.classList.toggle('is-active',Number(b.getAttribute('data-h'))===flow.hour);
     });
+    // 24 flex bars with 23 × 2px gaps; layout-free so it stays right while the view is hidden.
     var cursor=panel.querySelector('.fdg-r37-hour-cursor');
-    var active=panel.querySelector('.fdg-r37-bar.is-active');
     if(cursor){
-      if(active){
-        cursor.style.left=(active.offsetLeft+active.offsetWidth/2)+'px';
-        cursor.style.display='block';
-      } else cursor.style.display='none';
+      cursor.style.left='calc((100% - 46px) * '+((flow.hour+0.5)/24).toFixed(5)+' + '+(2*flow.hour)+'px)';
+      cursor.style.display=bars.length ? 'block' : 'none';
     }
     if(flow.pinned) showNodeCard(flow.pinned);
   }
@@ -556,6 +602,8 @@
     }
     if(on){
       flow.timer=window.setInterval(function(){
+        var view=calcRoot();
+        if(view && !view.classList.contains('active')){ setPlaying(false); return; }
         if(document.hidden) return;
         applyHour((flow.hour+1)%24);
       },700);
@@ -711,7 +759,7 @@
       if(bar){ setPlaying(false); applyHour(Number(bar.getAttribute('data-h'))); }
     });
     document.addEventListener('click',function(e){
-      if(flow.pinned && !e.target.closest('.flow-panel .r37-node, .fdg-r37-node-card')) selectNode(flow.pinned);
+      if(flow.pinned && !e.target.closest('.flow-panel .r37-node, .fdg-r37-node-card, [data-r37-keep-pin]')) selectNode(flow.pinned);
     });
     document.addEventListener('keydown',function(e){
       if(e.key==='Escape' && flow.pinned) selectNode(flow.pinned);
@@ -756,7 +804,7 @@
     return basis;
   }
 
-  function solarAllocation(){
+  function solarAllocation(ratiosOverride){
     // Mirrors the current autosizer sizing basis without changing it:
     // target PV kW = (day load + gross battery energy basis) / 4.5 h × 1.20
     // Therefore design-useful solar energy = installed kWp × 4.5 h / 1.20.
@@ -765,7 +813,7 @@
     var DOD=0.80;
 
     var daily=numberFromText(txt('mathDailyKwh','0'));
-    var ratios=profileRatios();
+    var ratios=ratiosOverride || profileRatios();
     var dayLoad=Math.max(0,daily*ratios.day);
     var nightLoad=Math.max(0,daily*ratios.night);
     var arch=val('auto-sys-type','hybrid');
@@ -807,6 +855,358 @@
     };
   }
 
+  /* ── Outputs + bottom cards ──────────────────────────────── */
+  var ui={period:1,openOut:'',wiIndex:-1,wiTouched:false};
+  var OUT_NODE={pv:'pv',inv:'load',bat:'battery',daily:'load',offset:'sun',cost:''};
+
+  function architectureShort(){
+    var raw=val('auto-sys-type','');
+    if(raw==='hybrid') return 'Hybrid';
+    if(raw==='offgrid') return 'Off-grid';
+    if(raw==='gridtie') return 'Grid-tied';
+    return raw || '—';
+  }
+  function peso(n){ return '₱'+Math.round(n).toLocaleString('en-PH'); }
+  function pct(x){ return (x*100).toFixed(0)+'%'; }
+  function tariffRate(){
+    var basis=val('auto-basis','bill');
+    var r=basis==='bill' ? parseFloat(val('flowRate','')) : (basis==='amps' ? parseFloat(val('flowAmpsRate','')) : NaN);
+    return isFinite(r) && r>0 ? r : 0;
+  }
+  function batteryFacts(){
+    var s=txt('out-batah','');
+    var g=s.match(/([\d.,]+)\s*kWh\s*gross/i);
+    var d=s.match(/delivers\s*([\d.,]+)\s*kWh\s*@\s*([\d.]+)%\s*DOD(?:\s*\(([^)]+)\))?/i);
+    return {
+      gross:g ? parseFloat(g[1].replace(/,/g,'')) : 0,
+      delivered:d ? parseFloat(d[1].replace(/,/g,'')) : 0,
+      dod:d ? parseFloat(d[2]) : 0,
+      rating:d && d[3] ? d[3] : ''
+    };
+  }
+  function figures(){
+    return {
+      alloc:flow.alloc || solarAllocation(),
+      offset:numberFromText(txt('flowValSavings','0')),
+      rate:tariffRate(),
+      cost:numberFromText(txt('out-investment','0')),
+      invKw:numberFromText(txt('out-inverter','0'))
+    };
+  }
+
+  function outputDetail(key){
+    var f=figures(), a=f.alloc, rows;
+    if(key==='pv') rows=[
+      ['Panels',txt('out-panels')],
+      ['Installed',txt('out-pkwp')],
+      ['Design-useful solar',kwh(a.usefulSolar)+'/day'],
+      ['Solar window need',kwh(a.required)+'/day'],
+      ['Coverage',a.required>0 ? pct(a.rawCoverage) : '—']];
+    else if(key==='inv') rows=[
+      ['Inverter',txt('out-inverter')],
+      ['Topology',txt('out-arch')],
+      ['Electrical',phaseLabel()],
+      ['PV-to-inverter ratio',f.invKw>0 && a.installedPV>0 ? (a.installedPV/f.invKw).toFixed(2)+' ('+a.installedPV.toFixed(2)+' kWp ÷ '+f.invKw+' kW)' : '—']];
+    else if(key==='bat'){
+      if(a.isGTI) rows=[['Configuration','Grid-tied · no battery'],['Night load source','Grid']];
+      else {
+        var b=batteryFacts();
+        var avgNight=a.nightLoad/12;
+        rows=[
+          ['Bank',txt('out-battery')],
+          ['Gross capacity',b.gross ? kwh(b.gross) : '—'],
+          ['Delivers',b.delivered ? kwh(b.delivered)+' @ '+b.dod+'% DoD' : '—'],
+          ['DoD rating',b.rating || '—'],
+          ['Night + surge need',kwh(a.usableBattery)],
+          ['Runtime at avg. night load',b.delivered && avgNight>0 ? '≈ '+(b.delivered/avgNight).toFixed(1)+' h' : '—']];
+      }
+    }
+    else if(key==='daily'){
+      var r=profileRatios();
+      rows=[
+        ['Daily equivalent',txt('mathDailyKwh')],
+        ['Monthly (daily × 30)',kwh(a.daily*30)],
+        ['Daytime · '+Math.round(r.day*100)+'%',kwh(a.dayLoad)],
+        ['Night · '+Math.round(r.night*100)+'%',kwh(a.nightLoad)],
+        ['Surge reserve',kwh(a.surge)]];
+    }
+    else if(key==='offset') rows=[
+      ['Monthly offset',txt('flowValSavings')],
+      ['Annual offset',(f.offset*12).toLocaleString('en-PH',{maximumFractionDigits:0})+' kWh'],
+      ['Share of consumption',a.daily>0 ? pct(f.offset/(a.daily*30)) : '—'],
+      ['Value at tariff',f.rate ? peso(f.offset*f.rate)+'/mo @ ₱'+f.rate+'/kWh' : 'No ₱/kWh rate entered']];
+    else rows=[
+      ['Estimated investment',txt('out-investment')],
+      ['Cost per kWp',a.installedPV>0 && f.cost ? peso(f.cost/a.installedPV)+'/kWp' : '—'],
+      ['Est. monthly value',f.rate && f.offset ? peso(f.offset*f.rate) : '—'],
+      ['Simple payback',f.rate && f.offset && f.cost ? (f.cost/(f.offset*f.rate*12)).toFixed(1)+' yrs (flat tariff)' : '—']];
+    return rows;
+  }
+
+  function renderOutputDetail(key){
+    var box=byId('r37OutDetail-'+key);
+    if(!box) return;
+    var node=OUT_NODE[key];
+    box.innerHTML='<dl>'+outputDetail(key).map(function(r){ return '<div><dt>'+r[0]+'</dt><dd>'+r[1]+'</dd></div>'; }).join('')+'</dl>'+
+      '<div class="fdg-r37-output-actions">'+
+        (node ? '<button type="button" data-r37-show="'+node+'" data-r37-keep-pin>Show in diagram →</button>' : '')+
+        (key==='cost' ? '<button type="button" data-r37-goto="quote">Open quotation →</button>' : '')+
+      '</div>';
+  }
+
+  function toggleOutput(key){
+    ui.openOut=(ui.openOut===key) ? '' : key;
+    Array.prototype.forEach.call(document.querySelectorAll('#view-calc .fdg-r37-output-item'),function(item){
+      var k=item.getAttribute('data-r37-out');
+      var open=k===ui.openOut;
+      item.classList.toggle('is-open',open);
+      item.querySelector('.fdg-r37-output-row').setAttribute('aria-expanded',open?'true':'false');
+      var box=item.querySelector('.fdg-r37-output-detail');
+      if(open) renderOutputDetail(k);
+      box.hidden=!open;
+    });
+  }
+
+  function showInDiagram(node){
+    if(!flow.panel || !node) return;
+    flow.pinned='';
+    selectNode(node);
+    flow.panel.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+
+  function summaryText(){
+    var f=figures();
+    return [
+      'FDG Solar Visayas — System Outputs',
+      'PV array: '+txt('out-pkwp')+' ('+txt('out-panels')+')',
+      'Inverter: '+txt('out-inverter')+' · '+txt('out-arch'),
+      'Battery: '+txt('out-battery'),
+      'Load profile: '+(byId('r37InputProfile') ? byId('r37InputProfile').textContent : '—'),
+      'Daily equivalent: '+txt('mathDailyKwh'),
+      'Monthly solar offset: '+txt('flowValSavings')+(f.rate ? ' (≈ '+peso(f.offset*f.rate)+'/mo @ ₱'+f.rate+'/kWh)' : ''),
+      'Estimated investment: '+txt('out-investment')
+    ].join('\n');
+  }
+
+  function copySummary(btn){
+    var text=summaryText();
+    function done(ok){
+      btn.textContent=ok ? 'Copied ✓' : 'Copy failed';
+      window.setTimeout(function(){ btn.textContent='Copy summary'; },1600);
+    }
+    if(navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(text).then(function(){ done(true); },function(){ done(false); });
+      return;
+    }
+    var ta=document.createElement('textarea');
+    ta.value=text;
+    ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok=false;
+    try{ ok=document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(ta);
+    done(ok);
+  }
+
+  function bindOutputs(panel){
+    if(!panel) return;
+    panel.addEventListener('click',function(e){
+      var copy=e.target.closest('[data-r37-copy]');
+      if(copy){ copySummary(copy); return; }
+      var show=e.target.closest('[data-r37-show]');
+      if(show){ showInDiagram(show.getAttribute('data-r37-show')); return; }
+      if(e.target.closest('[data-r37-goto="quote"]')){ openView('view-quote'); return; }
+      var row=e.target.closest('.fdg-r37-output-row');
+      if(row) toggleOutput(row.parentNode.getAttribute('data-r37-out'));
+    });
+    panel.addEventListener('mouseover',function(e){
+      var item=e.target.closest('.fdg-r37-output-item');
+      if(item) highlightNode(OUT_NODE[item.getAttribute('data-r37-out')] || flow.pinned);
+    });
+    panel.addEventListener('mouseleave',function(){ highlightNode(flow.pinned); });
+  }
+
+  function updateOutputs(){
+    var pv=txt('out-pkwp',''), panels=txt('out-panels','');
+    var b=batteryFacts();
+    var bat=txt('out-battery','');
+    setText('r37OutPV',pv || panels || '—');
+    setText('r37OutInv',txt('out-inverter'));
+    setText('r37OutBat',bat ? bat+(b.gross ? ' · '+b.gross.toFixed(2)+' kWh' : '') : '—');
+    setText('r37OutDaily',txt('mathDailyKwh'));
+    setText('r37OutSavings',txt('flowValSavings'));
+    setText('r37OutCost',txt('out-investment'));
+    if(ui.openOut) renderOutputDetail(ui.openOut);
+  }
+
+  function updateFinance(){
+    var f=figures();
+    var m=ui.period;
+    var unit=m===1 ? 'month' : (m===12 ? 'year' : '10 years');
+    setText('r37FinCost',txt('out-investment'));
+    var vlabel=document.querySelector('#view-calc [data-r37-fin-vlabel]');
+    var klabel=document.querySelector('#view-calc [data-r37-fin-klabel]');
+    if(vlabel) vlabel.textContent='Solar value / '+unit;
+    if(klabel) klabel.textContent='Solar offset / '+unit;
+    setText('r37FinValue',f.rate && f.offset ? peso(f.offset*f.rate*m) : '—');
+    setText('r37FinSavings',f.offset ? (m===1 ? txt('flowValSavings') : (f.offset*m).toLocaleString('en-PH',{maximumFractionDigits:0})+' kWh') : '—');
+    var payback=f.rate && f.offset && f.cost ? f.cost/(f.offset*f.rate*12) : 0;
+    setText('r37FinPayback',payback ? payback.toFixed(1)+' years' : '—');
+    var fill=byId('r37FinPaybackFill');
+    if(fill){
+      fill.style.width=(payback ? Math.min(100,payback/25*100) : 0).toFixed(1)+'%';
+      fill.classList.toggle('long',payback>10);
+    }
+    setText('r37FinNote',f.rate ?
+      'Offset × ₱'+f.rate+'/kWh at a flat tariff, no panel degradation or rate escalation — an estimate, not a guarantee.' :
+      'Enter a ₱/kWh rate in the calculator inputs to see peso values and payback.');
+    Array.prototype.forEach.call(document.querySelectorAll('#view-calc [data-r37-period]'),function(btn){
+      btn.setAttribute('aria-pressed',Number(btn.getAttribute('data-r37-period'))===m ? 'true' : 'false');
+    });
+  }
+
+  function profileOptions(){
+    var sel=byId('flowProfile');
+    if(!sel) return [];
+    return Array.prototype.map.call(sel.options,function(o){
+      var p=String(o.value).split(',');
+      return {value:o.value,text:o.text,day:parseFloat(p[0]),night:parseFloat(p[1])};
+    }).filter(function(o){ return isFinite(o.day) && isFinite(o.night); });
+  }
+
+  function changeHtml(a,b,same){
+    if(same) return kwh(a);
+    var d=a>0 ? (b-a)/a : 0;
+    var cls=d<0 ? 'down' : (d>0 ? 'up' : '');
+    return kwh(b)+' <span class="fdg-r37-delta '+cls+'">'+(d>0?'+':(d<0?'−':''))+Math.abs(d*100).toFixed(0)+'%</span>';
+  }
+
+  function updateBalance(){
+    var a=flow.alloc || solarAllocation();
+    var ratios=profileRatios();
+    var dayPct=Math.round(ratios.day*100);
+    var nightPct=Math.round(ratios.night*100);
+    var profile=byId('flowProfile');
+    setText('r37DayPct',dayPct+'% · '+kwh(a.dayLoad));
+    setText('r37NightPct',nightPct+'% · '+kwh(a.nightLoad));
+    setText('r37DonutText',dayPct+' / '+nightPct);
+    setText('r37BalanceDaily',profile && profile.selectedIndex>=0 ? profile.options[profile.selectedIndex].text : '—');
+    var donut=byId('r37Donut');
+    if(donut) donut.style.setProperty('--r37-day-deg',(ratios.day*360)+'deg');
+
+    var opts=profileOptions();
+    var range=document.querySelector('#view-calc .fdg-r37-wi-range');
+    if(!range || !opts.length) return;
+    var current=-1;
+    opts.forEach(function(o,i){ if(o.value===val('flowProfile','')) current=i; });
+    if(!ui.wiTouched || ui.wiIndex<0 || ui.wiIndex>=opts.length) ui.wiIndex=Math.max(0,current);
+    range.max=String(opts.length-1);
+    if(Number(range.value)!==ui.wiIndex) range.value=ui.wiIndex;
+    var ticks=document.querySelector('#view-calc .fdg-r37-wi-ticks');
+    if(ticks && !ticks.childNodes.length){
+      ticks.innerHTML=opts.map(function(o){ return '<span>'+Math.round(o.day*100)+'%</span>'; }).join('');
+    }
+    var o=opts[ui.wiIndex];
+    var alt=solarAllocation({day:o.day,night:o.night});
+    var same=ui.wiIndex===current;
+    var label=document.querySelector('#view-calc [data-r37-wi-label]');
+    if(label) label.textContent=Math.round(o.day*100)+'% day / '+Math.round(o.night*100)+'% night';
+    var batt=document.querySelector('#view-calc [data-r37-wi="batt"]');
+    var solar=document.querySelector('#view-calc [data-r37-wi="solar"]');
+    if(batt) batt.innerHTML=a.isGTI ? 'Not used (grid-tied)' : changeHtml(a.chargeBasis,alt.chargeBasis,same);
+    if(solar) solar.innerHTML=changeHtml(a.required,alt.required,same);
+    var note=document.querySelector('#view-calc [data-r37-wi-note]');
+    var apply=document.querySelector('#view-calc [data-r37-wi-apply]');
+    if(note) note.textContent=same ? 'Matches the current calculator profile.' : 'Preview only — your design is unchanged until you apply it.';
+    if(apply) apply.hidden=same;
+  }
+
+  function updateReadiness(){
+    var a=flow.alloc || solarAllocation();
+    var hasEngine=txt('out-inverter','—')!=='—' && txt('out-pkwp','—')!=='—';
+    var pvOk=hasEngine && a.required>0 && a.rawCoverage>=0.995;
+    var hasProfile=!!val('flowProfile','');
+    var hasSync=/Quotation synced/i.test(txt('syncStatusText',''));
+
+    function mark(id,ok,hint){
+      var el=byId(id);
+      if(!el) return;
+      el.classList.toggle('pending',!ok);
+      var icon=el.querySelector('i');
+      if(icon) icon.textContent=ok?'✓':'!';
+      var h=el.querySelector('[data-r37-hint]');
+      if(h) h.textContent=hint;
+    }
+    mark('r37CheckEngine',hasEngine,hasEngine ? 'View the detailed inputs' : 'Complete the detailed inputs');
+    mark('r37CheckPV',pvOk,!hasEngine ? 'Waiting for engine outputs' : (pvOk ? pct(Math.min(1,a.rawCoverage))+' covered' : 'Short by '+kwh(Math.max(0,a.required-a.usefulSolar))+'/day — review PV'));
+    mark('r37CheckProfile',hasProfile,hasProfile ? 'Change the day / night split' : 'Choose a load profile');
+    mark('r37CheckSync',hasSync,hasSync ? 'Open the quotation' : 'Open the quotation to sync');
+
+    var done=[hasEngine,pvOk,hasProfile,hasSync].filter(Boolean).length;
+    setText('r37ReadyCount',done+' / 4');
+    var fill=byId('r37ReadyFill');
+    if(fill) fill.style.width=(done/4*100)+'%';
+
+    var state=!hasEngine ? 'Inputs Required' : (!pvOk ? 'Review PV Sizing' : (hasSync ? 'Ready to Quote' : 'Engineering Ready'));
+    var good=hasEngine && pvOk && hasProfile;
+    setText('r37ReadyState',state);
+    var readyEl=byId('r37ReadyState');
+    if(readyEl) readyEl.style.color=good ? '#53e19d' : '#f6c451';
+
+    var hero=byId('r37HeroState');
+    if(hero){
+      hero.textContent=!hasEngine ? 'Inputs required' : (!pvOk ? 'Check PV' : 'Engine sized');
+      hero.classList.toggle('warn',!good);
+    }
+  }
+
+  function focusProfile(){
+    var sel=byId('flowProfile');
+    if(!sel) return;
+    sel.scrollIntoView({behavior:'smooth',block:'center'});
+    window.setTimeout(function(){ try{ sel.focus({preventScroll:true}); }catch(e){ sel.focus(); } },350);
+  }
+
+  function bindBottom(bottom){
+    bottom.addEventListener('click',function(e){
+      var period=e.target.closest('[data-r37-period]');
+      if(period){ ui.period=Number(period.getAttribute('data-r37-period')); updateFinance(); return; }
+      var jump=e.target.closest('[data-r37-jump]');
+      if(jump && flow.panel){
+        setPlaying(false);
+        applyHour(Number(jump.getAttribute('data-r37-jump')));
+        flow.panel.querySelector('.fdg-r37-chart-box').scrollIntoView({behavior:'smooth',block:'center'});
+        return;
+      }
+      if(e.target.closest('[data-r37-wi-apply]')){
+        var o=profileOptions()[ui.wiIndex];
+        var sel=byId('flowProfile');
+        if(o && sel){
+          sel.value=o.value;
+          sel.dispatchEvent(new Event('change',{bubbles:true}));
+          ui.wiTouched=false;
+          updateUI();
+        }
+        return;
+      }
+      var check=e.target.closest('[data-r37-check]');
+      if(!check) return;
+      var key=check.getAttribute('data-r37-check');
+      if(key==='engine') focusCoreInputs();
+      else if(key==='pv') showInDiagram('pv');
+      else if(key==='profile') focusProfile();
+      else if(key==='sync') openView('view-quote');
+    });
+    var range=bottom.querySelector('.fdg-r37-wi-range');
+    if(range) range.addEventListener('input',function(){
+      ui.wiIndex=Number(range.value);
+      ui.wiTouched=true;
+      updateBalance();
+    });
+  }
+
   function updateUI(){
     var profile=byId('flowProfile');
     var profileText=profile && profile.options && profile.selectedIndex>=0 ? profile.options[profile.selectedIndex].text : '—';
@@ -838,7 +1238,7 @@
     setText('r37SvgPV',pv || panels || '—');
     setText('r37SvgLoad',alloc.dayLoad>0 ? alloc.dayLoad.toFixed(2)+' kWh' : '—');
     setText('r37SvgBattery',alloc.isGTI ? 'No charging' : (alloc.chargeBasis>0 ? alloc.chargeBasis.toFixed(2)+' kWh' : '—'));
-    setText('r37SvgGrid',architectureLabel());
+    setText('r37SvgGrid',architectureShort());
 
     var coveragePct=alloc.required>0 ? Math.min(100,alloc.rawCoverage*100) : 0;
     var loadDutyPct=alloc.required>0 ? alloc.loadShare*100 : 0;
@@ -874,47 +1274,10 @@
       }
     }
 
-    setText('r37OutPV',pv || panels || '—');
-    setText('r37OutInv',txt('out-inverter'));
-    setText('r37OutBat',batDisplay);
-    setText('r37OutDaily',txt('mathDailyKwh'));
-    setText('r37OutSavings',txt('flowValSavings'));
-    setText('r37OutCost',txt('out-investment'));
-
-    setText('r37FinCost',txt('out-investment'));
-    setText('r37FinSavings',txt('flowValSavings'));
-    setText('r37FinInv',txt('out-inverter'));
-
-    var ratios=profileRatios();
-    var dayPct=Math.round(ratios.day*100);
-    var nightPct=Math.round(ratios.night*100);
-    setText('r37DayPct',dayPct+'%');
-    setText('r37NightPct',nightPct+'%');
-    setText('r37DonutText',dayPct+' / '+nightPct);
-    setText('r37BalanceDaily',profileText);
-    var donut=byId('r37Donut');
-    if(donut) donut.style.setProperty('--r37-day-deg',(ratios.day*360)+'deg');
-
-    var hasEngine=txt('out-inverter','—')!=='—' && txt('out-pkwp','—')!=='—';
-    var sync=txt('syncStatusText','');
-    var hasSync=/Quotation synced/i.test(sync);
-    var hasProfile=!!val('flowProfile','');
-
-    function mark(id,ok){
-      var el=byId(id);
-      if(!el) return;
-      el.classList.toggle('pending',!ok);
-      var icon=el.querySelector('i');
-      if(icon) icon.textContent=ok?'✓':'!';
-    }
-    mark('r37CheckEngine',hasEngine);
-    mark('r37CheckSync',hasSync);
-    mark('r37CheckProfile',hasProfile);
-
-    var ready=hasEngine && hasProfile;
-    setText('r37ReadyState',ready?(hasSync?'Ready to Quote':'Engineering Ready'):'Inputs Required');
-    var readyEl=byId('r37ReadyState');
-    if(readyEl) readyEl.style.color=ready?'#53e19d':'#f6c451';
+    updateOutputs();
+    updateFinance();
+    updateBalance();
+    updateReadiness();
 
     renderBars();
     applyHour(flow.hour);
