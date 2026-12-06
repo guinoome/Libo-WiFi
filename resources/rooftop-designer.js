@@ -212,6 +212,7 @@ function fits(pl,rp,blockers){
 function shadeRule(){ return S.opt.shade && hasShaders() ? {min:S.opt.minAccess||0.9} : null; }
 function candidates(pl,g,off,shade){
   var out=[], row=0;
+  if(pl.noPanels) return out;
   for(var v=g.v0+off[1]*g.pv; v+g.dv<=g.v1+1e-9; v+=g.pv, row++){
     var col=0;
     for(var u=g.u0+off[0]*g.pu; u+g.du<=g.u1+1e-9; u+=g.pu, col++){
@@ -349,7 +350,7 @@ function eaveIndexOn(face,line){
 function makeFace(base,pts,az,edge,suffix){
   if(area(pts)<0) pts.reverse();
   return {id:uid('p'), name:(base.name+' '+suffix).trim(), pts:pts, tilt:base.tilt, az:Math.round(((az%360)+360)%360), setback:base.setback,
-    mount:base.mount, rackTilt:base.rackTilt, orient:base.orient, edge:edge, gap:base.gap, rowGap:base.rowGap, off:[0,0]};
+    mount:base.mount, rackTilt:base.rackTilt, orient:base.orient, edge:edge, gap:base.gap, rowGap:base.rowGap, off:[0,0], noPanels:!!base.noPanels};
 }
 function replacePlane(pl,faces,msg){
   var idx=S.planes.indexOf(pl); if(idx<0) return;
@@ -378,7 +379,7 @@ function applyShape(pl,shape){
     toast('Single slope facing '+compass(pl.az)+' — change the low edge with “Align rows” or Flip.'); return;
   }
   if(n<3 || !isConvex(pts)){ hist.pop(); toast('Auto gable/hip needs a convex outline. Trace each slope separately, or cut it with the Split tool (S).'); return; }
-  var base={name:pl.name, tilt:pitch, setback:pl.setback, mount:'flush', rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap}, faces=[];
+  var base={name:pl.name, tilt:pitch, setback:pl.setback, mount:'flush', rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap, noPanels:pl.noPanels}, faces=[];
   if(shape==='gable'){
     var e1=longestEdge(pts), l1=lines[e1], e2=-1, sc=-Infinity;
     lines.forEach(function(l,i){ if(i===e1) return; var s=-(l.dx*l1.dx+l.dy*l1.dy)*l.len; if(s>sc){ sc=s; e2=i; } });
@@ -405,7 +406,7 @@ function splitPlane(a,b){
   var s1=clipHalf(pts,nx,ny,c), s2=clipHalf(pts,-nx,-ny,-c);
   if(s1.length<3 || s2.length<3 || Math.abs(area(s1))<0.3 || Math.abs(area(s2))<0.3){ toast('That line doesn’t cut the face in two.'); return false; }
   checkpoint();
-  var base={name:pl.name, tilt:pl.tilt>=5?pl.tilt:20, setback:pl.setback, mount:pl.mount==='rack'?'flush':pl.mount, rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap};
+  var base={name:pl.name, tilt:pl.tilt>=5?pl.tilt:20, setback:pl.setback, mount:pl.mount==='rack'?'flush':pl.mount, rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap, noPanels:pl.noPanels};
   var faces=[[s1,-1],[s2,1]].map(function(pr,k){
     var f=pr[0], dir=[nx*pr[1], ny*pr[1]], az=azOf(dir[0],dir[1]);
     // eave = the edge most parallel to the cut and farthest from it
@@ -503,6 +504,7 @@ function snapPanel(pl,m){
   return {x:g.eu[0]*cu+g.ev[0]*cv, y:g.eu[1]*cu+g.ev[1]*cv, a:g.th, du:g.du, dv:g.dv};
 }
 function panelFits(pl,c,ignoreId){
+  if(pl.noPanels) return false;
   var rp=rectPts(c.x,c.y,c.a,c.du,c.dv), shrunk=rectPts(c.x,c.y,c.a,c.du-0.02,c.dv-0.02);
   if(!fits(pl,rp,null)) return false;
   for(var i=0;i<S.panels.length;i++){ var q=S.panels[i]; if(q.id===ignoreId) continue;
@@ -683,6 +685,357 @@ function calibrate(known){
   changed(); toast('Calibrated: photo now '+fmt(S.photo.w*S.photo.mpp,1)+' m wide. Re-run the panel layout if needed.');
 }
 
+/* ── imagery analysis: read the real roof from the picture ───
+   Everything below works on pixels of the imagery the user sees
+   (Esri / Google capture / uploaded photo), sampled around a point. */
+function imageryAvailable(){ return !!((S.src==='photo' && S.photo && S.photo.img) || S.site); }
+function imageryCanvas(cx,cy,W,H,ppm){
+  var cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  var r={ctx:cv.getContext('2d',{willReadFrequently:true}), W:W, H:H, dpr:1, view:{cx:cx,cy:cy,scale:ppm}, imageryOnly:true, missing:0};
+  render(r); return r;
+}
+function buildPatch(data,W,H,cx,cy,ppm){
+  var N=W*H, L=new Float32Array(N), A=new Float32Array(N), B=new Float32Array(N);
+  // brightness L, plus colour normalised by brightness (sunlit and shaded slopes of one roof keep the same A/B)
+  for(var i=0;i<N;i++){ var r=data[i*4], g=data[i*4+1], b=data[i*4+2], s=r+g+b+45; L[i]=0.299*r+0.587*g+0.114*b; A[i]=300*(r-g)/s; B[i]=300*((r+g)/2-b)/s; }
+  function blur(X){ var Y=new Float32Array(N); for(var y=0;y<H;y++) for(var x=0;x<W;x++){ var s=0,n=0;
+      for(var dy=-1;dy<=1;dy++){ var yy=y+dy; if(yy<0||yy>=H) continue; for(var dx=-1;dx<=1;dx++){ var xx=x+dx; if(xx<0||xx>=W) continue; s+=X[yy*W+xx]; n++; } }
+      Y[y*W+x]=s/n; } return Y; }
+  return {W:W, H:H, cx:cx, cy:cy, ppm:ppm, L:blur(L), A:blur(A), B:blur(B)};
+}
+function patchNow(cx,cy,sizeM,ppm){
+  var W=Math.max(16,Math.round(sizeM*ppm)), r=imageryCanvas(cx,cy,W,W,ppm), d;
+  try{ d=r.ctx.getImageData(0,0,W,W).data; }catch(e){ return null; }
+  var P=buildPatch(d,W,W,cx,cy,ppm); P.missing=r.missing; return P;
+}
+function patchReady(cx,cy,sizeM,ppm,timeout){
+  return new Promise(function(resolve){
+    var t0=Date.now();
+    (function poll(){
+      var W=Math.max(16,Math.round(sizeM*ppm)), r=imageryCanvas(cx,cy,W,W,ppm);
+      if(r.missing && Date.now()-t0<timeout){ setTimeout(poll,150); return; }
+      var d; try{ d=r.ctx.getImageData(0,0,W,W).data; }catch(e){ resolve(null); return; }
+      resolve(buildPatch(d,W,W,cx,cy,ppm));
+    })();
+  });
+}
+function pToM(P,i,j){ return [P.cx+(i+0.5-P.W/2)/P.ppm, P.cy-(j+0.5-P.H/2)/P.ppm]; }
+function mToP(P,x,y){ return [Math.floor((x-P.cx)*P.ppm+P.W/2), Math.floor(-(y-P.cy)*P.ppm+P.H/2)]; }
+function nativePpm(){ return (S.src==='photo' && S.photo) ? 1/S.photo.mpp : kAt(S.src==='google' && S.gshot && S.gshot.ok ? S.gshot.z+1 : MAX_NATIVE); }
+
+/* region growing from a seed: roof material shares colour (chroma) even
+   where slopes differ in brightness, so chroma is held tight and
+   brightness loose, with a local-step limit to stop at real edges */
+function grow(P,si,sj,tc){
+  var W=P.W, H=P.H, N=W*H, m=new Uint8Array(N), q=new Int32Array(N), qh=0, qt=0, sL=0, sA=0, sB=0, n=0, x, y;
+  var vL=[], vA=[], vB=[];                       // median of a 7×7 spot: robust to a ridge line or vent under the click
+  for(var dy=-3;dy<=3;dy++) for(var dx=-3;dx<=3;dx++){ x=si+dx; y=sj+dy; if(x<0||y<0||x>=W||y>=H) continue; var k0=y*W+x; vL.push(P.L[k0]); vA.push(P.A[k0]); vB.push(P.B[k0]); n++; }
+  function med(v){ v.sort(function(a,b){ return a-b; }); return v[v.length>>1]; }
+  sL=med(vL); sA=med(vA); sB=med(vB);
+  var tl=tc*2.4+26, step=12+tc*0.55, s0=sj*W+si, touch=false;
+  m[s0]=1; q[qt++]=s0;
+  var NB=[1,-1,W,-W];
+  while(qh<qt){
+    var k=q[qh++]; x=k%W; y=(k-x)/W;
+    for(var t=0;t<4;t++){
+      if((t===0&&x===W-1)||(t===1&&x===0)||(t===2&&y===H-1)||(t===3&&y===0)) continue;
+      var nk=k+NB[t]; if(m[nk]) continue;
+      if(Math.abs(P.A[nk]-sA)<tc && Math.abs(P.B[nk]-sB)<tc && Math.abs(P.L[nk]-sL)<tl && Math.abs(P.L[nk]-P.L[k])<step){
+        m[nk]=1; q[qt++]=nk; var nx=nk%W, ny=(nk-nx)/W; if(nx===0||ny===0||nx===W-1||ny===H-1) touch=true;
+      }
+    }
+  }
+  return {m:m, cnt:qt, touch:touch};
+}
+function maskHull(m,W,H){
+  var pts=[];
+  for(var y=0;y<H;y++){ var l=-1, r=-1; for(var x=0;x<W;x++){ if(m[y*W+x]){ if(l<0) l=x; r=x; } } if(l>=0){ pts.push([l,y]); pts.push([r+1,y]); pts.push([l,y+1]); pts.push([r+1,y+1]); } }
+  return pts.length>2 ? hull(pts) : [];
+}
+function minRectArea(h){
+  var best=Infinity;
+  for(var i=0;i<h.length;i++){ var a=h[i], b=h[(i+1)%h.length], L=dist(a,b); if(L<1e-9) continue;
+    var ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L, u0=Infinity,u1=-Infinity,v0=Infinity,v1=-Infinity;
+    h.forEach(function(p){ var u=p[0]*ux+p[1]*uy, v=-p[0]*uy+p[1]*ux; if(u<u0)u0=u; if(u>u1)u1=u; if(v<v0)v0=v; if(v>v1)v1=v; });
+    best=Math.min(best,(u1-u0)*(v1-v0)); }
+  return best;
+}
+/* try a range of colour tolerances and keep the region that looks most
+   like one building: solid (fills its hull) and rectangular (fills its
+   tightest rotated box). Leaks into neighbours, yards or roads score low. */
+function autoGrow(P,si,sj){
+  var minPx=6*P.ppm*P.ppm, maxPx=P.W*P.H*0.45, cands=[];
+  [6,8,10,12,15,18,22,27,33].forEach(function(tc){
+    var g=grow(P,si,sj,tc);
+    if(g.touch || g.cnt>maxPx || g.cnt<minPx) return;
+    var h=maskHull(g.m,P.W,P.H), ha=Math.abs(area(h)), ra=minRectArea(h);
+    var sol=g.cnt/Math.max(1,ha), rect=g.cnt/Math.max(1,ra);
+    cands.push({m:g.m, cnt:g.cnt, tc:tc, sol:sol, rect:rect, score:sol*rect});
+  });
+  if(!cands.length) return null;
+  var top=Math.max.apply(null,cands.map(function(c){ return c.score; }));
+  if(top<0.45) return null;
+  var ok=cands.filter(function(c){ return c.score>=top*0.9; });
+  ok.sort(function(a,b){ return b.cnt-a.cnt; });                     // largest building-like region
+  return ok[0];
+}
+function morph(m,W,H,dil){
+  var o=new Uint8Array(W*H);
+  for(var y=0;y<H;y++) for(var x=0;x<W;x++){
+    var v=dil ? 0 : 1, done=false;
+    for(var dy=-1;dy<=1 && !done;dy++) for(var dx=-1;dx<=1;dx++){
+      var xx=x+dx, yy=y+dy, s=(xx<0||yy<0||xx>=W||yy>=H) ? 0 : m[yy*W+xx];
+      if(dil && s){ v=1; done=true; break; } if(!dil && !s){ v=0; done=true; break; }
+    }
+    o[y*W+x]=v;
+  }
+  return o;
+}
+function cleanMask(m,W,H){
+  m=morph(morph(m,W,H,true),W,H,true); m=morph(morph(m,W,H,false),W,H,false);   // close small gaps
+  var seen=new Uint8Array(W*H), q=[], k, out=new Uint8Array(W*H);              // fill holes (vents, skylights)
+  for(var x=0;x<W;x++){ q.push(x, (H-1)*W+x); } for(var y=0;y<H;y++){ q.push(y*W, y*W+W-1); }
+  while(q.length){ k=q.pop(); if(seen[k] || m[k]) continue; seen[k]=1; var cx=k%W, cy=(k-cx)/W;
+    if(cx>0) q.push(k-1); if(cx<W-1) q.push(k+1); if(cy>0) q.push(k-W); if(cy<H-1) q.push(k+W); }
+  for(k=0;k<W*H;k++) out[k]=seen[k] ? 0 : 1;
+  return out;
+}
+function keepComponent(m,W,H,si,sj){
+  var keep=new Uint8Array(W*H), s=sj*W+si, q=[s];
+  if(!m[s]){ var bd=Infinity; for(var k=0;k<W*H;k++) if(m[k]){ var x=k%W, y=(k-x)/W, d=(x-si)*(x-si)+(y-sj)*(y-sj); if(d<bd){ bd=d; s=k; } } q=[s]; }
+  if(!m[s]) return m;
+  keep[s]=1;
+  while(q.length){ var kk=q.pop(), x0=kk%W, y0=(kk-x0)/W;
+    if(x0>0 && m[kk-1] && !keep[kk-1]){ keep[kk-1]=1; q.push(kk-1); }
+    if(x0<W-1 && m[kk+1] && !keep[kk+1]){ keep[kk+1]=1; q.push(kk+1); }
+    if(y0>0 && m[kk-W] && !keep[kk-W]){ keep[kk-W]=1; q.push(kk-W); }
+    if(y0<H-1 && m[kk+W] && !keep[kk+W]){ keep[kk+W]=1; q.push(kk+W); } }
+  return keep;
+}
+function traceMask(m,W,H){            // Moore-neighbour boundary trace
+  var start=-1; for(var k=0;k<W*H;k++) if(m[k]){ start=k; break; } if(start<0) return [];
+  var D8=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]], cx=start%W, cy=(start-cx)/W, sx=cx, sy=cy, dir=0, pts=[[cx,cy]], guard=W*H*4;
+  while(guard-->0){
+    var found=-1;
+    for(var i=0;i<8;i++){ var nd=(dir+i)%8, nx=cx+D8[nd][0], ny=cy+D8[nd][1]; if(nx>=0&&ny>=0&&nx<W&&ny<H&&m[ny*W+nx]){ found=nd; break; } }
+    if(found<0) break;
+    cx+=D8[found][0]; cy+=D8[found][1]; dir=(found+6)%8;
+    if(cx===sx && cy===sy) break;
+    pts.push([cx,cy]);
+  }
+  return pts;
+}
+function dpSimplify(pts,eps){
+  if(pts.length<3) return pts.slice();
+  var keep=new Uint8Array(pts.length); keep[0]=keep[pts.length-1]=1;
+  (function rec(a,b){ var mx=0, idx=-1; for(var i=a+1;i<b;i++){ var d=segDist(pts[i],pts[a],pts[b]); if(d>mx){ mx=d; idx=i; } } if(mx>eps){ keep[idx]=1; rec(a,idx); rec(idx,b); } })(0,pts.length-1);
+  return pts.filter(function(_,i){ return keep[i]; });
+}
+function closedSimplify(pts,eps){
+  if(pts.length<4) return pts;
+  var far=0, fd=0; for(var i=1;i<pts.length;i++){ var d=dist(pts[0],pts[i]); if(d>fd){ fd=d; far=i; } }
+  var a=dpSimplify(pts.slice(0,far+1),eps), b=dpSimplify(pts.slice(far).concat([pts[0]]),eps);
+  return dedupePts(a.slice(0,-1).concat(b.slice(0,-1)));
+}
+function lineX(p1,d1,p2,d2){ var den=d1[0]*d2[1]-d1[1]*d2[0]; if(Math.abs(den)<1e-6) return null; var t=((p2[0]-p1[0])*d2[1]-(p2[1]-p1[1])*d2[0])/den; return [p1[0]+d1[0]*t, p1[1]+d1[1]*t]; }
+function dominantAngle(poly){
+  var hist=new Float32Array(180);
+  for(var i=0;i<poly.length;i++){ var a=poly[i], b=poly[(i+1)%poly.length], L=dist(a,b); if(L<0.3) continue;
+    var ang=((Math.atan2(b[1]-a[1],b[0]-a[0])/D)%90+90)%90;
+    for(var k=-3;k<=3;k++){ var bin=Math.round((ang+k)*2); bin=((bin%180)+180)%180; hist[bin]+=L*Math.exp(-k*k/4); } }
+  var bi=0; for(var j=1;j<180;j++) if(hist[j]>hist[bi]) bi=j;
+  return bi/2*D;
+}
+function regularize(poly){
+  if(poly.length<3) return poly;
+  var th=dominantAngle(poly), dirs=[], mids=[], i;
+  for(i=0;i<poly.length;i++){
+    var a=poly[i], b=poly[(i+1)%poly.length], ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
+    for(var q=0;q<4;q++){ var t=th+q*Math.PI/2, df=Math.atan2(Math.sin(ang-t),Math.cos(ang-t)); if(Math.abs(df)<16*D){ ang=t; break; } }
+    dirs.push([Math.cos(ang),Math.sin(ang)]); mids.push([(a[0]+b[0])/2,(a[1]+b[1])/2]);
+  }
+  var out=[];
+  for(i=0;i<poly.length;i++){ var p=(i-1+poly.length)%poly.length, x=lineX(mids[p],dirs[p],mids[i],dirs[i]);
+    if(!x) continue; out.push(dist(x,poly[i])<4 ? x : poly[i]); }
+  out=dedupePts(out);
+  var changed=true;
+  while(changed && out.length>3){ changed=false;
+    for(i=0;i<out.length;i++){ var A=out[(i-1+out.length)%out.length], Bp=out[i], C=out[(i+1)%out.length];
+      if(segDist(Bp,A,C)<0.45 || dist(A,Bp)<0.6){ out.splice(i,1); changed=true; break; } } }
+  return out;
+}
+function fitRectangle(poly){
+  var th=dominantAngle(poly), eu=[Math.cos(th),Math.sin(th)], ev=[-Math.sin(th),Math.cos(th)];
+  var us=poly.map(function(p){ return p[0]*eu[0]+p[1]*eu[1]; }), vs=poly.map(function(p){ return p[0]*ev[0]+p[1]*ev[1]; });
+  var u0=Math.min.apply(null,us), u1=Math.max.apply(null,us), v0=Math.min.apply(null,vs), v1=Math.max.apply(null,vs);
+  var rect=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(function(q){ return [eu[0]*q[0]+ev[0]*q[1], eu[1]*q[0]+ev[1]*q[1]]; });
+  return {rect:rect, fill:Math.abs(area(poly))/Math.max(1e-6,(u1-u0)*(v1-v0)), th:th, u0:u0,u1:u1,v0:v0,v1:v1, eu:eu, ev:ev};
+}
+function maskToOutline(P,mask){
+  var pix=traceMask(mask,P.W,P.H); if(pix.length<8) return null;
+  var poly=pix.map(function(q){ return pToM(P,q[0],q[1]); });
+  poly=closedSimplify(poly, Math.max(0.8, 2.8/P.ppm));
+  if(poly.length<3) return null;
+  if(area(poly)<0) poly.reverse();
+  var fr=fitRectangle(poly), out=fr.fill>0.88 ? fr.rect : regularize(regularize(poly));
+  if(area(out)<0) out.reverse();
+  return out.length>=3 ? out : null;
+}
+
+/* read the slopes from the picture: different slopes catch the sun
+   differently, so a pitched roof splits into near-uniform brightness
+   patches. Each candidate (single, gable either way with the ridge
+   offset, hip) is scored by how much brightness variance it explains. */
+function lumSamples(P,poly){
+  var bb=bbox(poly), out=[], ij0=mToP(P,bb[0],bb[3]), ij1=mToP(P,bb[2],bb[1]);
+  var span=(ij1[0]-ij0[0]+1)*(ij1[1]-ij0[1]+1), step=Math.max(1,Math.round(Math.sqrt(span/3500)));
+  for(var j=Math.max(0,ij0[1]);j<=Math.min(P.H-1,ij1[1]);j+=step) for(var i=Math.max(0,ij0[0]);i<=Math.min(P.W-1,ij1[0]);i+=step){
+    var m=pToM(P,i,j); if(!inPoly(m,poly)) continue;
+    var near=Infinity; for(var e=0;e<poly.length;e++) near=Math.min(near,segDist(m,poly[e],poly[(e+1)%poly.length]));
+    if(near>0.35) out.push([m[0],m[1],P.L[j*P.W+i]]);
+  }
+  return out;
+}
+function explained(samples,faces){
+  if(samples.length<30) return 0;
+  var mean=0; samples.forEach(function(s){ mean+=s[2]; }); mean/=samples.length;
+  var tot=0, acc=faces.map(function(){ return {s:0,s2:0,n:0}; });
+  samples.forEach(function(s){ tot+=(s[2]-mean)*(s[2]-mean);
+    for(var f=0;f<faces.length;f++) if(inPoly([s[0],s[1]],faces[f].pts)){ var a=acc[f]; a.s+=s[2]; a.s2+=s[2]*s[2]; a.n++; break; } });
+  if(tot<=0) return 0;
+  var within=0, small=0; acc.forEach(function(a){ if(a.n<8){ small++; return; } within+=a.s2-a.s*a.s/a.n; });
+  return small ? 0 : Math.max(0,1-within/tot);
+}
+function gableFaces(pts,fr,alongU,t){
+  var ax=alongU ? fr.ev : fr.eu, lo=alongU ? fr.v0 : fr.u0, hi=alongU ? fr.v1 : fr.u1, c0=lo+(hi-lo)*t;
+  var s1=clipHalf(pts,ax[0],ax[1],-c0), s2=clipHalf(pts,-ax[0],-ax[1],c0);
+  if(s1.length<3 || s2.length<3) return null;
+  return [[s1,-1],[s2,1]].map(function(pr){
+    var f=pr[0]; if(area(f)<0) f.reverse();
+    var dir=[ax[0]*pr[1],ax[1]*pr[1]], az=azOf(dir[0],dir[1]), best=-1, bd=-1;
+    for(var i=0;i<f.length;i++){ var p=f[i], q=f[(i+1)%f.length], el=dist(p,q); if(el<0.3) continue;
+      var par=Math.abs(((q[0]-p[0])*ax[0]+(q[1]-p[1])*ax[1])/el); if(par>0.3) continue;
+      var dd=Math.abs(ax[0]*(p[0]+q[0])/2+ax[1]*(p[1]+q[1])/2-c0); if(dd>bd){ bd=dd; best=i; } }
+    return {pts:f, az:az, edge:best<0?longestEdge(f):best};
+  });
+}
+function hipFaces(pts){
+  if(!isConvex(pts)) return null;
+  var lines=pts.map(function(_,i){ return edgeLine(pts,i); }), faces=[];
+  lines.forEach(function(L,i){
+    var f=faceFromEdge(pts,L,lines.filter(function(_,j){ return j!==i; }));
+    if(f.length>=3 && Math.abs(area(f))>0.5) faces.push({pts:f, az:azOf(-L.nx,-L.ny), edge:eaveIndexOn(f,L)});
+  });
+  return faces.length>=2 ? faces : null;
+}
+function detectShape(P,outline){
+  var pts=outline.slice(); if(area(pts)<0) pts.reverse();
+  var samples=lumSamples(P,pts), fr=fitRectangle(pts), best={kind:'single', faces:null, r2:0, score:0};
+  if(samples.length<30) return best;
+  [true,false].forEach(function(alongU){
+    for(var t=0.3;t<=0.701;t+=0.05){ var f=gableFaces(pts,fr,alongU,t); if(!f) continue;
+      var r2=explained(samples,f), sc=r2-0.05; if(sc>best.score) best={kind:'gable', faces:f, r2:r2, score:sc}; }
+  });
+  var h=hipFaces(pts);
+  if(h){ var r2h=explained(samples,h), sch=r2h-0.05*(h.length-1)+0.02; if(sch>best.score) best={kind:'hip', faces:h, r2:r2h, score:sch}; }
+  if(best.r2<0.45) return {kind:'single', faces:null, r2:best.r2, score:0};
+  return best;
+}
+
+/* corner snapping: the strongest roof corner (Harris response) near a point */
+function cornerNear(m,radiusM){
+  if(!imageryAvailable()) return null;
+  var ppm=clamp(Math.max(S.view.scale,nativePpm()),3,14), size=radiusM*2+1.6, P=patchNow(m[0],m[1],size,ppm);
+  if(!P || P.missing) return null;
+  var W=P.W, H=P.H, L=P.L, c=mToP(P,m[0],m[1]), rad=Math.round(radiusM*ppm), best=null, bv=0, sum=0, cnt=0;
+  for(var y=2;y<H-2;y++) for(var x=2;x<W-2;x++){
+    var sxx=0, syy=0, sxy=0;
+    for(var dy=-1;dy<=1;dy++) for(var dx=-1;dx<=1;dx++){ var k=(y+dy)*W+(x+dx), gx=(L[k+1]-L[k-1])/2, gy=(L[k+W]-L[k-W])/2; sxx+=gx*gx; syy+=gy*gy; sxy+=gx*gy; }
+    var rr=sxx*syy-sxy*sxy-0.05*(sxx+syy)*(sxx+syy);
+    if(rr>0){ sum+=rr; cnt++; }
+    if(Math.hypot(x-c[0],y-c[1])<=rad && rr>bv){ bv=rr; best=[x,y]; }
+  }
+  if(!best || bv<2.5e5 || (cnt && bv<4*sum/cnt)) return null;
+  return pToM(P,best[0],best[1]);
+}
+
+/* detect a roof where the user clicked (Shift = add to the last one) */
+var lastDetect=null, detecting=false;
+async function detectAt(m,add){
+  if(!imageryAvailable()){ toast('Load imagery first (step 1).'); return; }
+  if(detecting) return; detecting=true; UI.root.classList.add('rd-busy');
+  toast('Reading the roof from the imagery…');
+  try{
+    var ppm=clamp(nativePpm(),2.5,8), P=null, g=null, si, sj, sizes=[60,120];
+    if(add && lastDetect){ P=lastDetect.P; var ij=mToP(P,m[0],m[1]); si=ij[0]; sj=ij[1];
+      if(si<2||sj<2||si>=P.W-2||sj>=P.H-2){ add=false; P=null; } }
+    for(var z=0; !P || (!g && z<sizes.length); z++){
+      if(!add || !P){ P=await patchReady(m[0],m[1],sizes[Math.min(z,sizes.length-1)], z ? ppm*0.6 : ppm, 2500); if(!P){ toast('This imagery source can’t be read. Switch to Satellite or your own photo, or trace by hand (R).'); return; } si=Math.floor(P.W/2); sj=Math.floor(P.H/2); }
+      g=autoGrow(P,si,sj);
+      if(add) break;
+      if(!g && z>=sizes.length-1) break;
+    }
+    if(!g){ toast('Couldn’t find a clear roof edge there. Zoom in and click the middle of the roof, or trace it by hand (R).'); return; }
+    var mask=keepComponent(cleanMask(g.m,P.W,P.H),P.W,P.H,si,sj);
+    if(add && lastDetect){ var u=new Uint8Array(mask.length); for(var k=0;k<mask.length;k++) u[k]=mask[k]|lastDetect.mask[k]; mask=cleanMask(u,P.W,P.H); }
+    var outline=maskToOutline(P,mask);
+    if(!outline || Math.abs(area(outline))<6){ toast('That area is too small for a roof. Click the middle of the roof.'); return; }
+    checkpoint();
+    if(add && lastDetect){ var gone=lastDetect.ids; S.planes=S.planes.filter(function(p){ return gone.indexOf(p.id)<0; }); S.panels=S.panels.filter(function(p){ return gone.indexOf(p.pl)<0; }); }
+    var shape=detectShape(P,outline), name='Roof '+LETTERS[(S.planes.length)%26], made=[];
+    var base={name:name, tilt:20, setback:0.3, mount:'flush', rackTilt:10, orient:'portrait', gap:0.02, rowGap:0.02};
+    if(shape.faces){
+      shape.faces.forEach(function(f){ made.push(makeFace(base,dedupePts(f.pts),f.az,f.edge,compass(f.az))); });
+    } else {
+      var e=longestEdge(outline);
+      made.push({id:uid('p'), name:name, pts:outline, tilt:15, az:defaultAz(outline,e), setback:0.3, mount:'flush', rackTilt:10, orient:'portrait', edge:e, gap:0.02, rowGap:0.02, off:[0,0]});
+    }
+    made.forEach(function(p){ p.src='detected'; p.conf=shape.r2; S.planes.push(p); });
+    lastDetect={P:P, mask:mask, ids:made.map(function(p){ return p.id; })};
+    sel={t:'plane', id:made.slice().sort(function(a,b){ return planeFactor(b)-planeFactor(a); })[0].id}; editorKey='';
+    var b=designBounds(); if(b) fitTo(R0(),b,0.22);
+    if(S.lastAuto) runAuto(S.lastAuto,true); else changed();
+    var a=Math.abs(area(outline));
+    if(shape.kind==='single') toast('Roof outline found ('+fmt(a,0)+' m²). Slopes weren’t clear in the photo — choose its shape in step 2 (gable, hip, flat…). Shift+click to add a missed part.');
+    else toast((shape.kind==='hip'?'Hip':'Gable')+' roof found: '+made.length+' slopes, '+fmt(a,0)+' m², ridge read from the photo ('+Math.round(shape.r2*100)+'% match). Pitch can’t be seen from above — set it in step 2.');
+  } finally { detecting=false; UI.root && UI.root.classList.remove('rd-busy'); }
+}
+
+/* snap the corners of a face to the real roof corners nearby; corners
+   shared with other faces move together so ridges and hips stay joined */
+function linkedVertices(pt,except){
+  var out=[];
+  S.planes.concat(S.obs).forEach(function(o){ o.pts.forEach(function(p,i){ if((o!==except.o || i!==except.i) && dist(p,pt)<0.05) out.push({o:o,i:i}); }); });
+  return out;
+}
+function snapFaceToRoof(o){
+  if(!imageryAvailable()){ toast('Load imagery first.'); return; }
+  checkpoint();
+  var moved=0;
+  o.pts.forEach(function(p,i){
+    var c=cornerNear(p,0.9); if(!c || dist(c,p)<0.05) return;
+    var links=linkedVertices(p,{o:o,i:i});
+    o.pts[i]=c.slice(); links.forEach(function(l){ l.o.pts[l.i]=c.slice(); }); moved++;
+  });
+  if(!moved){ hist.pop(); toast('Corners already sit on the strongest roof corners nearby.'); return; }
+  capCache.key=''; if(S.lastAuto) runAuto(S.lastAuto,true); else changed();
+  toast(moved+' corner'+(moved>1?'s':'')+' snapped to the roof in the imagery.');
+}
+
+async function readShape(pl){
+  if(!imageryAvailable()){ toast('Load imagery first.'); return; }
+  var bb=bbox(pl.pts), c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2], size=Math.max(bb[2]-bb[0],bb[3]-bb[1])*1.5+6;
+  toast('Reading the slopes from the imagery…');
+  var P=await patchReady(c[0],c[1],size,clamp(nativePpm(),2.5,8),2500);
+  if(!P){ toast('This imagery source can’t be read — choose the shape by hand.'); return; }
+  var shape=detectShape(P,pl.pts);
+  if(!shape.faces){ toast('No clear slopes in the photo (flat or one slope?). Choose Flat or Shed by hand.'); return; }
+  checkpoint();
+  var base={name:pl.name.replace(/\s+(N|NNE|NE|ENE|E|ESE|SE|SSE|S|SSW|SW|WSW|W|WNW|NW|NNW)$/,''), tilt:pl.tilt>=5?pl.tilt:20, setback:pl.setback, mount:'flush', rackTilt:pl.rackTilt, orient:pl.orient, gap:pl.gap, rowGap:pl.rowGap, noPanels:pl.noPanels};
+  var faces=shape.faces.map(function(f){ var p=makeFace(base,dedupePts(f.pts),f.az,f.edge,compass(f.az)); p.src='detected'; p.conf=shape.r2; return p; });
+  replacePlane(pl,faces,(shape.kind==='hip'?'Hip':'Gable')+' roof read from the photo: '+faces.length+' slopes ('+Math.round(shape.r2*100)+'% match).');
+}
+
 /* ── rendering ─────────────────────────────────────────────── */
 var R=null, MAIN={cv:null,ctx:null,W:0,H:0,dpr:1}, mirrors=[];
 function R0(){ return {ctx:MAIN.ctx, W:MAIN.W, H:MAIN.H, dpr:MAIN.dpr, view:S.view, clean:false}; }
@@ -718,8 +1071,9 @@ function render(r){
   c.fillStyle='#0a1626'; c.fillRect(0,0,r.W,r.H);
   if(!S.site && !(S.src==='photo' && S.photo)) drawGridBg(c);
   if(!r.noImagery) drawImagery(c);
+  if(r.imageryOnly){ c.restore(); R=prev; return; }
   if(r.swipe!=null){ c.save(); c.beginPath(); c.rect(r.swipe,0,r.W-r.swipe,r.H); c.clip(); }
-  drawDesign(c);
+  if(!(peek && !r.clean)) drawDesign(c);
   if(r.swipe!=null){ c.restore(); drawSwipe(c); }
   if(!r.clean) drawInteractive(c);
   if(!r.thumb) drawChrome(c);
@@ -942,7 +1296,7 @@ function fitTo(r,b,pad){
 function fitView(W,H,pad){ var v={cx:S.view.cx,cy:S.view.cy,scale:S.view.scale}, r={W:W,H:H,view:v}; var b=designBounds(); if(b) fitTo(r,b,pad); else if(S.photo && S.src==='photo') fitTo(r,photoBounds(),0.02); return v; }
 
 /* ── interaction ───────────────────────────────────────────── */
-var tool='select', splitA=null, sel=null, draft=null, drag=null, hoverPt=null, hoverSnap=false, measure=null, ghost=null, spaceDown=false, pointers=new Map(), pinch=null, shiftDown=false;
+var peek=false, tool='select', splitA=null, sel=null, draft=null, drag=null, hoverPt=null, hoverSnap=false, measure=null, ghost=null, spaceDown=false, pointers=new Map(), pinch=null, shiftDown=false;
 var HINTS={
   select:'Click a roof face, obstruction or panel to edit · drag corners (□ midpoints add a corner) · drag empty space to pan · scroll to zoom',
   pan:'Drag to pan · scroll or pinch to zoom',
@@ -951,7 +1305,8 @@ var HINTS={
   add:'Click on a roof face to place a panel on its grid · green fits, red is blocked',
   erase:'Click a panel to remove it · drag a box to remove several',
   measure:'Click two points to measure · on an uploaded photo, use it to calibrate the scale',
-  split:'Click two points across a roof face along a ridge, hip or valley · each side becomes its own slope'
+  split:'Click two points across a roof face along a ridge, hip or valley · each side becomes its own slope',
+  detect:'Click the middle of a roof — its outline and slopes are read from the imagery · Shift+click a missed part to add it · hold Q to peek at the roof'
 };
 function selObj(){ if(!sel) return null; return sel.t==='plane' ? planeById(sel.id) : (sel.t==='obs' ? obsById(sel.id) : panelById(sel.id)); }
 function setTool(t){
@@ -1036,7 +1391,7 @@ function startDrag(){
   if(tool==='erase'){ d.k='box'; return; }
   if(!h){ d.k='pan'; d.v={cx:S.view.cx,cy:S.view.cy}; MAIN.cv.style.cursor='grabbing'; return; }
   checkpoint();
-  if(h.t==='vertex'){ d.k='vertex'; d.o=h.o; d.i=h.i; }
+  if(h.t==='vertex'){ d.k='vertex'; d.o=h.o; d.i=h.i; d.links=linkedVertices(h.o.pts[h.i],{o:h.o,i:h.i}); }
   else if(h.t==='mid'){ h.o.pts.splice(h.i+1,0,d.m.slice()); d.k='vertex'; d.o=h.o; d.i=h.i+1; }
   else if(h.t==='panel'){ d.k='panel'; d.o=h.o; d.orig={x:h.o.x,y:h.o.y}; sel={t:'panel',id:h.o.id}; }
   else { d.k='shape'; d.o=h.o; d.t=h.t; d.last=d.m; sel={t:h.t,id:h.o.id}; }
@@ -1047,8 +1402,8 @@ function continueDrag(m,sp){
   if(d.k==='box'){ req(); return; }
   if(d.k==='vertex'){
     var snapped=m;
-    if(!shiftDown){ var verts=allVertices(d.o); for(var i=0;i<verts.length;i++){ var s=toS(verts[i][0],verts[i][1]); if(Math.hypot(s[0]-sp[0],s[1]-sp[1])<10){ snapped=verts[i].slice(); break; } } }
-    d.o.pts[d.i]=snapped; afterShapeEdit(d.o); return;
+    if(!shiftDown){ var own=(d.links||[]).map(function(l){ return l.o.pts[l.i]; }), verts=allVertices(d.o).filter(function(v){ return own.indexOf(v)<0; }); for(var i=0;i<verts.length;i++){ var s=toS(verts[i][0],verts[i][1]); if(Math.hypot(s[0]-sp[0],s[1]-sp[1])<10){ snapped=verts[i].slice(); break; } } }
+    d.o.pts[d.i]=snapped; (d.links||[]).forEach(function(l){ l.o.pts[l.i]=snapped.slice(); }); afterShapeEdit(d.o); return;
   }
   if(d.k==='panel'){
     var p=d.o, pl=planeAt(m)||planeById(p.pl);
@@ -1091,6 +1446,7 @@ function click(m,sp,hit,e){
   if(tool==='select'){ sel=hit ? {t:hit.t==='vertex' || hit.t==='mid' ? (S.obs.indexOf(hit.o)>=0 ? 'obs' : 'plane') : hit.t, id:hit.o.id} : null; req(); updateSide(); return; }
   if(tool==='roof' || tool==='obs'){
     var p=snapPoint(m,sp);
+    if(!hoverSnap && !shiftDown){ var cn=cornerNear(p,0.5); if(cn) p=cn; }
     if(!draft) draft={kind:tool, pts:[]};
     if(draft.pts.length>=3){ var f=toS(draft.pts[0][0],draft.pts[0][1]); if(Math.hypot(f[0]-sp[0],f[1]-sp[1])<11){ finishDraft(); return; } }
     var lastP=draft.pts[draft.pts.length-1];
@@ -1107,6 +1463,7 @@ function click(m,sp,hit,e){
     for(var i=S.panels.length-1;i>=0;i--){ var q=S.panels[i]; if(inPoly(m,rectPts(q.x,q.y,q.a,q.du,q.dv))){ checkpoint(); S.panels.splice(i,1); S.lastAuto=null; changed(); return; } }
     return;
   }
+  if(tool==='detect'){ detectAt(m, !!(e && e.shiftKey)); return; }
   if(tool==='split'){
     var sp2=snapPoint(m,sp);
     if(!splitA){ splitA=sp2; req(); return; }
@@ -1166,13 +1523,14 @@ function onKey(e){
   var tag=(e.target && e.target.tagName)||'';
   var typing=/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable);
   if(e.key==='Shift') shiftDown=e.type==='keydown';
-  if(e.type==='keyup'){ if(e.code==='Space') spaceDown=false; return; }
+  if(e.type==='keyup'){ if(e.code==='Space') spaceDown=false; if(e.key==='q' || e.key==='Q'){ peek=false; req(); } return; }
   if(typing) return;
   if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); if(e.shiftKey) redo(); else undo(); return; }
   if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
   if(e.ctrlKey||e.metaKey||e.altKey) return;
   if(e.code==='Space'){ spaceDown=true; e.preventDefault(); return; }
-  var k=e.key.toLowerCase(), map={v:'select',h:'pan',r:'roof',o:'obs',s:'split',a:'add',e:'erase',m:'measure'};
+  if(e.key==='q' || e.key==='Q'){ if(!peek){ peek=true; req(); } return; }
+  var k=e.key.toLowerCase(), map={v:'select',h:'pan',d:'detect',r:'roof',o:'obs',s:'split',a:'add',e:'erase',m:'measure'};
   if(map[k]){ setTool(map[k]); e.preventDefault(); return; }
   if(e.key==='Enter' && draft){ finishDraft(); e.preventDefault(); return; }
   if(e.key==='Escape'){ if(draft){ draft=null; req(); } else if(sel){ sel=null; updateSide(); req(); } else setTool('select'); return; }
@@ -1229,6 +1587,8 @@ function ic(name){
     select:'<path d="M5 3l14 8-6 1.6L10 19z"/>', pan:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     roof:'<path d="M3 11l9-7 9 7M5 10v10h14V10"/>', obs:'<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>',
     add:'<rect x="4" y="6" width="16" height="12" rx="1.5"/><path d="M12 9v6M9 12h6"/>', erase:'<path d="M20 20H9L4 15l9-9 7 7-6 6"/>',
+    detect:'<path d="M4 20l10-10"/><path d="M15 4v3M15 13v3M11 8.5h-3M22 8.5h-3M18 5l-1.5 1.5M18 12l-1.5-1.5M12 5l1.5 1.5"/>',
+    eye:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     split:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1L20 20M8.1 15.9L20 4"/>',
     measure:'<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>', undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>',
     redo:'<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
@@ -1257,8 +1617,9 @@ function build(){
       '<div class="rd-stage">'+
         '<canvas class="rd-canvas" aria-label="Roof design canvas"></canvas>'+
         '<div class="rd-toolbar" role="toolbar" aria-label="Design tools">'+
-          tbtn('select','Select & edit','V')+tbtn('pan','Pan','H')+'<span class="rd-sep"></span>'+tbtn('roof','Trace roof face','R')+tbtn('split','Split face along a ridge or valley','S')+tbtn('obs','Obstruction','O')+'<span class="rd-sep"></span>'+
+          tbtn('select','Select & edit','V')+tbtn('pan','Pan','H')+'<span class="rd-sep"></span>'+tbtn('detect','Detect roof from imagery','D')+tbtn('roof','Trace roof face by hand','R')+tbtn('split','Split face along a ridge or valley','S')+tbtn('obs','Obstruction','O')+'<span class="rd-sep"></span>'+
           tbtn('add','Add panel','A')+tbtn('erase','Erase panels','E')+tbtn('measure','Measure','M')+'<span class="rd-sep"></span>'+
+          '<button type="button" class="rd-tb" data-rd="peek" title="Peek at the roof under the design (hold Q)" aria-label="Peek at the roof">'+ic('eye')+'</button>'+
           '<button type="button" class="rd-tb" data-rd="undo" title="Undo (Ctrl+Z)">'+ic('undo')+'</button><button type="button" class="rd-tb" data-rd="redo" title="Redo (Ctrl+Y)">'+ic('redo')+'</button>'+
         '</div>'+
         '<div class="rd-zoom"><button type="button" class="rd-tb" data-rd="zin" title="Zoom in (+)">'+ic('plus')+'</button><button type="button" class="rd-tb" data-rd="zout" title="Zoom out (−)">'+ic('minus')+'</button><button type="button" class="rd-tb" data-rd="fit" title="Fit design (F)">'+ic('fit')+'</button></div>'+
@@ -1275,8 +1636,9 @@ function build(){
           '<div class="rd-srcpane"></div>'+
         '</section>'+
         '<section class="rd-step"><h3><b>2</b>Trace the roof</h3>'+
-          '<div class="rd-row"><button type="button" class="rd-btn" data-tool="roof">⬠ Roof face <kbd>R</kbd></button><button type="button" class="rd-btn ghost" data-tool="split">✂ Split <kbd>S</kbd></button><button type="button" class="rd-btn ghost" data-tool="obs">⛒ Obstruction <kbd>O</kbd></button></div>'+
-          '<p class="rd-fine">Trace the whole roof outline, then pick its shape (gable, hip…) to split it into slopes. For complex roofs, trace each slope or cut along ridges and valleys with Split.</p>'+
+          '<button type="button" class="rd-btn primary big rd-detect-btn" data-tool="detect">✨ Detect roof from imagery <kbd>D</kbd></button>'+
+          '<p class="rd-fine">Click the middle of the client’s roof: the outline, slopes and ridge are read from the photo. Shift+click to add a missed part; hold <kbd>Q</kbd> to compare with the roof.</p>'+
+          '<div class="rd-row"><button type="button" class="rd-btn ghost" data-tool="roof">⬠ Trace by hand <kbd>R</kbd></button><button type="button" class="rd-btn ghost" data-tool="split">✂ Split <kbd>S</kbd></button><button type="button" class="rd-btn ghost" data-tool="obs">⛒ Obstruction <kbd>O</kbd></button></div>'+
           '<div class="rd-list"></div><div class="rd-editor"></div>'+
         '</section>'+
         '<section class="rd-step"><h3><b>3</b>Lay out panels</h3>'+
@@ -1330,6 +1692,9 @@ function build(){
     else if(a==='gcapture'){ var key=UI.srcpane.querySelector('.rd-gkey'); captureGoogle(key && key.value.trim()); }
     else if(a==='photo-pick'){ var fi=UI.srcpane.querySelector('.rd-file'); if(fi) fi.click(); }
     else if(a==='del-sel') deleteSel();
+    else if(a==='peek'){ peek=!peek; b.classList.toggle('on',peek); req(); }
+    else if(a==='snap-face'){ var sf=selObj(); if(sf && (sel.t==='plane'||sel.t==='obs')) snapFaceToRoof(sf); }
+    else if(a==='read-shape'){ var rs=selObj(); if(rs && sel.t==='plane') readShape(rs); }
     else if(a==='edge'){ var pl=selObj(); if(pl && sel.t==='plane'){ softCheckpoint(); pl.edge=((pl.edge||0)+1)%pl.pts.length; if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); } }
     else if(a==='flip'){ var pl2=selObj(); if(pl2 && sel.t==='plane'){ softCheckpoint(); pl2.az=(pl2.az+180)%360; if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); buildEditor(true); } }
     else if(a==='spec-reset'){ S.spec={custom:false,watt:0,L:0,W:0}; if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); buildModule(true); }
@@ -1405,6 +1770,9 @@ function buildEditor(force){
       '<div class="rd-card-h"><input class="rd-name" value="'+esc(so.name)+'" aria-label="Roof face name"><button type="button" class="rd-mini danger" data-rd="del-sel" title="Delete roof face">Delete</button></div>'+
       '<div class="rd-field"><label>Roof shape <span class="rd-lab-note">splits this outline into slopes</span></label><div class="rd-seg sm rd-shapes">'+
         '<button type="button" data-shape="flat" title="Flat / concrete deck — tilted racks">▭ Flat</button><button type="button" data-shape="shed" title="One slope">◿ Shed</button><button type="button" data-shape="gable" title="Two slopes meeting at a ridge">⌂ Gable</button><button type="button" data-shape="hip" title="Slopes on every side">⬠ Hip</button></div></div>'+
+      '<div class="rd-row tight"><button type="button" class="rd-mini" data-rd="read-shape" title="Re-read slopes and ridge from the imagery">✨ Read slopes from photo</button><button type="button" class="rd-mini" data-rd="snap-face" title="Move corners onto the real roof corners nearby">⌖ Snap corners to roof</button></div>'+
+      (so.src==='detected' ? '<p class="rd-fine">Read from the imagery'+(so.conf>0.3?' · slopes '+Math.round(so.conf*100)+'% match':'')+'. Drag corners if the outline is off; shared ridge corners move together.</p>' : '')+
+      '<label class="rd-check"><input type="checkbox" class="rd-usepanels"'+(so.noPanels?'':' checked')+'><span>Allow panels on this face — untick for a neighbour’s roof or a slope you want kept clear</span></label>'+
       slider('tilt','Roof pitch',0,45,1,so.tilt,'°')+
       '<div class="rd-field"><label>Facing (downslope) <output data-o="az"></output></label><div class="rd-az"><input type="range" data-f="az" min="0" max="359" step="1" value="'+so.az+'"><button type="button" class="rd-mini" data-rd="flip" title="Face the opposite way">Flip</button></div></div>'+
       slider('setback','Edge setback',0,1.5,0.05,so.setback,' m')+
@@ -1439,6 +1807,7 @@ function bindEditor(so){
       refreshEditorLabels();
     });
   });
+  var up=ed.querySelector('.rd-usepanels'); if(up) up.addEventListener('change',function(){ checkpoint(); so.noPanels=!up.checked; if(so.noPanels) S.panels=S.panels.filter(function(p){ return p.pl!==so.id; }); capCache.key=''; if(S.lastAuto) runAuto(S.lastAuto,true); else changed(); });
   ed.querySelectorAll('[data-shape]').forEach(function(b){ b.addEventListener('click',function(){ applyShape(so,b.getAttribute('data-shape')); }); });
   ed.querySelectorAll('[data-v]').forEach(function(b){ b.addEventListener('click',function(){
     var kv=b.getAttribute('data-v').split(':'); softCheckpoint(); so[kv[0]]=kv[1];
@@ -1490,7 +1859,7 @@ function updateList(){
   if(!UI.list) return;
   var h='';
   S.planes.forEach(function(pl){ var cnt=S.panels.filter(function(p){ return p.pl===pl.id; }).length, on=sel && sel.t==='plane' && sel.id===pl.id;
-    h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-plane" data-id="'+pl.id+'"><i class="sw roof"></i><b>'+esc(pl.name)+'</b><span>'+(pl.mount==='rack'?'flat · racks ':'')+mountTilt(pl)+'° '+compass(pl.az)+' · '+fmt(Math.abs(area(pl.pts)),0)+' m² · '+cnt+' panels</span></button>'; });
+    h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-plane" data-id="'+pl.id+'"><i class="sw roof"></i><b>'+esc(pl.name)+'</b><span>'+(pl.noPanels?'no panels · ':'')+(pl.mount==='rack'?'flat · racks ':'')+mountTilt(pl)+'° '+compass(pl.az)+' · '+fmt(Math.abs(area(pl.pts)),0)+' m² · '+cnt+' panels</span></button>'; });
   S.obs.forEach(function(o){ var on=sel && sel.t==='obs' && sel.id===o.id;
     h+='<button type="button" class="rd-item'+(on?' on':'')+'" data-rd="sel-obs" data-id="'+o.id+'"><i class="sw obs"></i><b>'+esc(o.name)+'</b><span>'+fmt(o.h,1)+' m high · keep '+fmt(o.buf,2)+' m clear</span></button>'; });
   UI.list.innerHTML=h || '<p class="rd-fine">No roof traced yet. Press <kbd>R</kbd> and click each corner of one roof face. Trace each slope separately so pitch and facing are right.</p>';

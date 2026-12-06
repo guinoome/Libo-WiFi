@@ -203,3 +203,7 @@ body.rd-presenting{overflow:hidden}
 .rd-minacc{margin-top:8px}
 .rd-minacc input[type=range]{width:100%;accent-color:#f6b53f}
 .rd-minacc input:disabled{opacity:.5}
+
+/* v1.2 — roof detection from imagery */
+#view-roof.rd-busy .rd-canvas{cursor:progress !important}
+.rd-detect-btn{margin-top:0}
