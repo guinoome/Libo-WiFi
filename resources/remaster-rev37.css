@@ -726,3 +726,157 @@ body.fdg-r37-nav-open .fdg-r37-nav-backdrop{opacity:1;pointer-events:auto}
   #view-calc .fdg-r37-alloc-charge,
   #view-calc .fdg-r37-alloc-shortfall{transition:none!important}
 }
+
+/* ── REV 3.7.5 INTERACTIVE ENERGY FLOW ─────────────────────
+   Hour scrubber, live flow particles, component details and
+   legend filtering. Presentation only. */
+#view-calc .fdg-r37-flow-wrap{position:relative}
+#view-calc .fdg-r37-flow-svg .r37-path{transition:opacity .35s ease}
+#view-calc .fdg-r37-flow-svg .r37-path.is-idle{opacity:.14}
+#view-calc .fdg-r37-flow-svg .r37-particles{transition:opacity .35s ease}
+#view-calc .fdg-r37-flow-svg .r37-particles.is-idle{opacity:0}
+#view-calc .fdg-r37-flow-svg .r37-node{cursor:pointer;outline:none;transition:opacity .25s ease}
+#view-calc .fdg-r37-flow-svg .r37-hit{fill:transparent;stroke:transparent;stroke-width:1.2;transition:fill .2s ease,stroke .2s ease}
+#view-calc .fdg-r37-flow-svg .r37-node:hover .r37-hit,
+#view-calc .fdg-r37-flow-svg .r37-node:focus-visible .r37-hit{fill:rgba(35,215,223,.05);stroke:rgba(35,215,223,.38);stroke-dasharray:4 4}
+#view-calc .fdg-r37-flow-svg .r37-node.is-selected .r37-hit{fill:rgba(244,195,79,.07);stroke:rgba(244,195,79,.65);stroke-dasharray:none}
+#view-calc .fdg-r37-flow-svg.has-focus .r37-node:not(.is-related){opacity:.3}
+#view-calc .fdg-r37-flow-svg.has-focus .r37-path:not(.is-related){opacity:.08}
+#view-calc .fdg-r37-flow-svg.has-focus .r37-particles:not(.is-related){opacity:0}
+#view-calc .fdg-r37-flow-svg .r37-sun-icon,
+#view-calc .fdg-r37-flow-svg .r37-moon-icon{transition:opacity .4s ease}
+#view-calc .fdg-r37-flow-svg .r37-batt-fill{transition:fill .3s ease}
+
+/* Legend as flow filters */
+#view-calc .fdg-r37-flow-legend button{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 8px;border-radius:999px;
+  border:1px solid rgba(121,157,191,.16);
+  background:rgba(6,23,38,.45);
+  color:inherit;font:inherit;cursor:pointer;
+  transition:border-color .2s ease,background .2s ease,color .2s ease;
+}
+#view-calc .fdg-r37-flow-legend button:hover{border-color:rgba(121,157,191,.42);color:#dce9f5}
+#view-calc .fdg-r37-flow-legend button:focus-visible{outline:2px solid #f4c34f;outline-offset:2px}
+#view-calc .fdg-r37-flow-legend button[aria-pressed="true"]{border-color:rgba(244,195,79,.6);background:rgba(244,195,79,.1);color:#fff}
+#view-calc .flow-panel[data-r37-iso="solar"] [data-flow]:not([data-flow~="solar"]),
+#view-calc .flow-panel[data-r37-iso="direct"] [data-flow]:not([data-flow~="direct"]),
+#view-calc .flow-panel[data-r37-iso="battery"] [data-flow]:not([data-flow~="battery"]),
+#view-calc .flow-panel[data-r37-iso="grid"] [data-flow]:not([data-flow~="grid"]){opacity:.1}
+#view-calc .flow-panel[data-r37-iso="solar"] .r37-particles:not([data-flow~="solar"]),
+#view-calc .flow-panel[data-r37-iso="direct"] .r37-particles:not([data-flow~="direct"]),
+#view-calc .flow-panel[data-r37-iso="battery"] .r37-particles:not([data-flow~="battery"]),
+#view-calc .flow-panel[data-r37-iso="grid"] .r37-particles:not([data-flow~="grid"]){opacity:0}
+
+/* Hour scrubber */
+#view-calc .fdg-r37-timeline{display:flex;align-items:center;gap:10px;padding:4px 12px 6px}
+#view-calc .fdg-r37-play{
+  flex:0 0 auto;width:26px;height:26px;border-radius:50%;
+  border:1px solid rgba(244,195,79,.5);
+  background:linear-gradient(135deg,#ffd36f,#f4ac16);
+  color:#06101d;font-size:9px;font-weight:900;line-height:1;cursor:pointer;
+  box-shadow:0 6px 16px rgba(245,169,12,.18);
+}
+#view-calc .fdg-r37-play[aria-pressed="true"]{background:rgba(244,195,79,.12);color:#ffd36f;box-shadow:none}
+#view-calc .fdg-r37-play:focus-visible{outline:2px solid #f4c34f;outline-offset:2px}
+#view-calc .fdg-r37-scrub{flex:1;min-width:0}
+#view-calc .fdg-r37-hour-range{
+  -webkit-appearance:none;appearance:none;
+  display:block;width:100%;height:6px;margin:0;border-radius:999px;cursor:pointer;
+  background:linear-gradient(90deg,#2b2350 0%,#2b2350 23%,#f4a93a 30%,#ffd76a 50%,#f4a93a 71%,#2b2350 78%,#2b2350 100%);
+}
+#view-calc .fdg-r37-hour-range::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:14px;height:14px;border-radius:50%;
+  background:#fff;border:3px solid #f4c34f;
+  box-shadow:0 0 0 3px rgba(244,195,79,.2);
+}
+#view-calc .fdg-r37-hour-range::-moz-range-thumb{
+  width:9px;height:9px;border-radius:50%;
+  background:#fff;border:3px solid #f4c34f;
+}
+#view-calc .fdg-r37-hour-range:focus-visible{outline:2px solid #f4c34f;outline-offset:4px}
+#view-calc .fdg-r37-scrub-ticks{display:flex;justify-content:space-between;margin-top:4px;color:#60798f;font-size:6.5px}
+#view-calc .fdg-r37-hour-readout{flex:0 0 160px;text-align:right}
+#view-calc .fdg-r37-hour-readout strong{display:block;color:#f8fafc;font-family:var(--mono);font-size:9px}
+#view-calc .fdg-r37-hour-readout span{display:block;margin-top:2px;color:#8da6bb;font-size:6.5px;line-height:1.35}
+
+#view-calc .fdg-r37-hour-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 12px 9px}
+#view-calc .fdg-r37-hour-stat{
+  padding:5px 7px;border-radius:8px;
+  border:1px solid rgba(121,157,191,.10);
+  background:rgba(6,23,38,.58);
+}
+#view-calc .fdg-r37-hour-stat small{display:block;color:#667f95;font-size:6px;text-transform:uppercase;letter-spacing:.65px}
+#view-calc .fdg-r37-hour-stat strong{display:block;margin-top:3px;color:#edf5fb;font-family:var(--mono);font-size:8px;transition:color .2s ease}
+#view-calc .fdg-r37-hour-stat.solar strong{color:#ffd06a}
+#view-calc .fdg-r37-hour-stat.load strong{color:#54d7ef}
+#view-calc .fdg-r37-hour-stat.battery strong{color:#d38af5}
+#view-calc .fdg-r37-hour-stat.grid strong{color:#a9c3dc}
+
+/* Component detail card */
+#view-calc .fdg-r37-node-card{
+  position:absolute;top:8px;z-index:5;width:215px;
+  padding:8px 10px;border-radius:10px;
+  border:1px solid rgba(244,195,79,.35);
+  background:rgba(6,17,30,.96);
+  box-shadow:0 14px 30px rgba(0,0,0,.45);
+}
+#view-calc .fdg-r37-node-card[hidden]{display:none}
+#view-calc .fdg-r37-node-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+#view-calc .fdg-r37-node-card-head strong{color:#ffd36f;font-size:9px}
+#view-calc .fdg-r37-node-card-head button{border:0;background:transparent;color:#8da6bb;font-size:13px;line-height:1;cursor:pointer;padding:0 2px}
+#view-calc .fdg-r37-node-card-head button:hover{color:#fff}
+#view-calc .fdg-r37-node-card-row{
+  display:flex;justify-content:space-between;gap:10px;
+  padding:3px 0;border-top:1px solid rgba(121,157,191,.10);font-size:7px;
+}
+#view-calc .fdg-r37-node-card-row span{color:#8da6bb}
+#view-calc .fdg-r37-node-card-row b{color:#edf5fb;font-family:var(--mono);text-align:right}
+
+/* Interactive day profile */
+#view-calc .fdg-r37-bars-wrap{position:relative}
+#view-calc .fdg-r37-bar{cursor:pointer;transition:filter .2s ease,opacity .2s ease}
+#view-calc .fdg-r37-bar:hover{filter:brightness(1.25)}
+#view-calc .fdg-r37-bar.is-active{filter:brightness(1.35);opacity:1}
+#view-calc .fdg-r37-seg{transition:opacity .25s ease}
+#view-calc .fdg-r37-seg.headroom{background:repeating-linear-gradient(135deg,rgba(244,197,77,.55) 0 3px,rgba(244,197,77,.2) 3px 6px)}
+#view-calc .fdg-r37-hour-cursor{
+  position:absolute;top:-4px;bottom:0;width:0;
+  border-left:1px dashed rgba(255,255,255,.55);
+  pointer-events:none;transition:left .25s ease;
+}
+#view-calc .fdg-r37-hour-cursor::before{
+  content:'';position:absolute;top:-3px;left:-3.5px;
+  width:6px;height:6px;border-radius:50%;background:#fff;
+}
+#view-calc .fdg-r37-bar-tip{
+  position:absolute;bottom:calc(100% + 6px);z-index:6;min-width:160px;
+  padding:7px 9px;border-radius:8px;
+  border:1px solid rgba(35,215,223,.35);
+  background:rgba(6,17,30,.96);
+  box-shadow:0 12px 26px rgba(0,0,0,.45);
+  pointer-events:none;font-size:7px;
+}
+#view-calc .fdg-r37-bar-tip[hidden]{display:none}
+#view-calc .fdg-r37-bar-tip strong{display:block;margin-bottom:4px;color:#f8fafc;font-family:var(--mono);font-size:8px}
+#view-calc .fdg-r37-tip-row{display:flex;justify-content:space-between;gap:12px;padding:1px 0;color:#8da6bb}
+#view-calc .fdg-r37-tip-row b{color:#edf5fb;font-family:var(--mono)}
+#view-calc .fdg-r37-tip-row.solar b,
+#view-calc .fdg-r37-tip-row.charge b{color:#ffd06a}
+#view-calc .fdg-r37-tip-row.direct b{color:#54d7ef}
+#view-calc .fdg-r37-tip-row.headroom b{color:#c9a85a}
+#view-calc .fdg-r37-tip-row.battery b{color:#d38af5}
+#view-calc .fdg-r37-tip-row.grid b{color:#a9c3dc}
+
+@media(max-width:620px){
+  #view-calc .fdg-r37-timeline{flex-wrap:wrap}
+  #view-calc .fdg-r37-hour-readout{flex:1 1 100%;text-align:left}
+  #view-calc .fdg-r37-hour-stats{grid-template-columns:1fr 1fr}
+}
+@media(prefers-reduced-motion:reduce){
+  #view-calc .fdg-r37-flow-svg .r37-particles{display:none}
+  #view-calc .fdg-r37-hour-cursor,
+  #view-calc .fdg-r37-flow-svg .r37-path,
+  #view-calc .fdg-r37-bar{transition:none!important}
+}

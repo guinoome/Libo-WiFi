@@ -168,9 +168,21 @@
     });
   }
 
+  function particles(pathId,flowKey,color,dur){
+    var html='<g class="r37-particles" data-for="'+pathId+'" data-flow="'+flowKey+'">';
+    for(var i=0;i<3;i++){
+      html+='<circle r="3.2" fill="'+color+'"><animateMotion dur="'+dur+'s" begin="-'+(dur*i/3).toFixed(2)+'s" repeatCount="indefinite"><mpath href="#'+pathId+'"/></animateMotion></circle>';
+    }
+    return html+'</g>';
+  }
+
+  function hit(x,y,w,h){
+    return '<rect class="r37-hit" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="12"/>';
+  }
+
   function flowSvg(){
     return ''+
-    '<svg class="fdg-r37-flow-svg" viewBox="0 0 760 215" role="img" aria-label="Solar energy flow visualization">'+
+    '<svg class="fdg-r37-flow-svg" viewBox="0 0 760 215" role="group" aria-label="Interactive solar energy flow. Select a component for details.">'+
       '<defs>'+
         '<filter id="r37Glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'+
         '<marker id="r37ArrowGold" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#f4c34f"/></marker>'+
@@ -181,42 +193,58 @@
       '<g opacity=".7">'+
         '<line class="r37-grid-line" x1="0" y1="38" x2="760" y2="38"/><line class="r37-grid-line" x1="0" y1="106" x2="760" y2="106"/><line class="r37-grid-line" x1="0" y1="174" x2="760" y2="174"/>'+
       '</g>'+
-      '<g transform="translate(48,58)">'+
-        '<circle cx="20" cy="20" r="14" fill="#f4c34f"/>'+
-        '<g stroke="#f4c34f" stroke-width="3" stroke-linecap="round"><line x1="20" y1="-2" x2="20" y2="-12"/><line x1="20" y1="42" x2="20" y2="52"/><line x1="-2" y1="20" x2="-12" y2="20"/><line x1="42" y1="20" x2="52" y2="20"/><line x1="4" y1="4" x2="-3" y2="-3"/><line x1="36" y1="36" x2="43" y2="43"/><line x1="36" y1="4" x2="43" y2="-3"/><line x1="4" y1="36" x2="-3" y2="43"/></g>'+
+      '<path id="r37PSolar" class="r37-path r37-solar-path" data-flow="solar" d="M112 78 H188" marker-end="url(#r37ArrowGold)"/>'+
+      '<path id="r37PDirect" class="r37-path r37-direct-path" data-flow="direct" d="M270 104 H330" marker-end="url(#r37ArrowCyan)"/>'+
+      '<path id="r37PCharge" class="r37-path r37-batt-path" data-flow="battery" d="M430 88 H508" marker-end="url(#r37ArrowViolet)"/>'+
+      '<path id="r37PDischarge" class="r37-path r37-batt-path" data-flow="battery" d="M508 119 H430" marker-end="url(#r37ArrowViolet)"/>'+
+      '<path id="r37PGrid" class="r37-path r37-grid-path" data-flow="grid" d="M635 104 H570" marker-end="url(#r37ArrowSlate)"/>'+
+      particles('r37PSolar','solar','#ffd76a',1.5)+
+      particles('r37PDirect','direct','#6cf0f5',1.3)+
+      particles('r37PCharge','battery','#e3a2ff',1.5)+
+      particles('r37PDischarge','battery','#e3a2ff',1.5)+
+      particles('r37PGrid','grid','#b9d3ea',1.5)+
+      '<g class="r37-node" data-node="sun" tabindex="0" role="button" aria-label="Solar resource details">'+hit(22,40,92,116)+
+        '<g class="r37-sun-icon" transform="translate(48,58)">'+
+          '<circle cx="20" cy="20" r="14" fill="#f4c34f"/>'+
+          '<g stroke="#f4c34f" stroke-width="3" stroke-linecap="round"><line x1="20" y1="-2" x2="20" y2="-12"/><line x1="20" y1="42" x2="20" y2="52"/><line x1="-2" y1="20" x2="-12" y2="20"/><line x1="42" y1="20" x2="52" y2="20"/><line x1="4" y1="4" x2="-3" y2="-3"/><line x1="36" y1="36" x2="43" y2="43"/><line x1="36" y1="4" x2="43" y2="-3"/><line x1="4" y1="36" x2="-3" y2="43"/></g>'+
+        '</g>'+
+        '<path class="r37-moon-icon" d="M76 62 a17 17 0 1 0 12 28 a13 13 0 1 1 -12 -28z" fill="#c9d8ea" opacity="0"/>'+
+        '<text id="r37SvgSolar" class="r37-value" x="68" y="135" text-anchor="middle">—</text>'+
+        '<text class="r37-label" x="68" y="150" text-anchor="middle">Daytime solar</text>'+
       '</g>'+
-      '<text id="r37SvgSolar" class="r37-value" x="68" y="135" text-anchor="middle">—</text>'+
-      '<text class="r37-label" x="68" y="150" text-anchor="middle">Daytime solar</text>'+
-      '<path class="r37-path r37-solar-path" d="M112 78 H188" marker-end="url(#r37ArrowGold)"/>'+
-      '<g transform="translate(199,55)">'+
-        '<polygon points="0,55 54,47 66,90 12,98" fill="#0b4777" stroke="#4eb4ff" stroke-width="2"/>'+
-        '<g stroke="#4eb4ff" stroke-width="1"><line x1="13" y1="56" x2="25" y2="95"/><line x1="28" y1="53" x2="40" y2="92"/><line x1="43" y1="51" x2="55" y2="90"/><line x1="5" y1="68" x2="59" y2="60"/><line x1="8" y1="80" x2="62" y2="72"/></g>'+
+      '<g class="r37-node" data-node="pv" tabindex="0" role="button" aria-label="PV array details">'+hit(190,95,88,102)+
+        '<g transform="translate(199,55)">'+
+          '<polygon points="0,55 54,47 66,90 12,98" fill="#0b4777" stroke="#4eb4ff" stroke-width="2"/>'+
+          '<g stroke="#4eb4ff" stroke-width="1"><line x1="13" y1="56" x2="25" y2="95"/><line x1="28" y1="53" x2="40" y2="92"/><line x1="43" y1="51" x2="55" y2="90"/><line x1="5" y1="68" x2="59" y2="60"/><line x1="8" y1="80" x2="62" y2="72"/></g>'+
+        '</g>'+
+        '<text id="r37SvgPV" class="r37-value" x="232" y="175" text-anchor="middle">—</text>'+
+        '<text class="r37-label" x="232" y="190" text-anchor="middle">PV array</text>'+
       '</g>'+
-      '<text id="r37SvgPV" class="r37-value" x="232" y="175" text-anchor="middle">—</text>'+
-      '<text class="r37-label" x="232" y="190" text-anchor="middle">PV array</text>'+
-      '<path class="r37-path r37-direct-path" d="M270 104 H330" marker-end="url(#r37ArrowCyan)"/>'+
-      '<g transform="translate(337,47)" stroke="#8ee9ff" stroke-width="3" fill="none" filter="url(#r37Glow)">'+
-        '<path d="M0 58 L46 18 L92 58 V112 H0 Z"/><path d="M20 112 V76 H72 V112"/>'+
-        '<rect x="34" y="63" width="24" height="22" fill="#f6c64d" stroke="#f6c64d"/>'+
+      '<g class="r37-node" data-node="load" tabindex="0" role="button" aria-label="Load and inverter hub details">'+hit(318,40,130,156)+
+        '<g transform="translate(337,47)" stroke="#8ee9ff" stroke-width="3" fill="none" filter="url(#r37Glow)">'+
+          '<path d="M0 58 L46 18 L92 58 V112 H0 Z"/><path d="M20 112 V76 H72 V112"/>'+
+          '<rect x="34" y="63" width="24" height="22" fill="#f6c64d" stroke="#f6c64d"/>'+
+        '</g>'+
+        '<text id="r37SvgLoad" class="r37-value" x="383" y="175" text-anchor="middle">—</text>'+
+        '<text class="r37-label" x="383" y="190" text-anchor="middle">To loads / daily equivalent</text>'+
       '</g>'+
-      '<text id="r37SvgLoad" class="r37-value" x="383" y="175" text-anchor="middle">—</text>'+
-      '<text class="r37-label" x="383" y="190" text-anchor="middle">To loads / daily equivalent</text>'+
-      '<path class="r37-path r37-batt-path" d="M430 88 H508" marker-end="url(#r37ArrowViolet)"/>'+
-      '<path class="r37-path r37-batt-path" d="M508 119 H430" marker-end="url(#r37ArrowViolet)"/>'+
-      '<g transform="translate(521,63)">'+
-        '<rect x="0" y="0" width="43" height="72" rx="8" fill="#0c3853" stroke="#67e4ff" stroke-width="2"/>'+
-        '<rect x="13" y="-7" width="17" height="8" rx="3" fill="#67e4ff"/>'+
-        '<rect x="7" y="9" width="29" height="54" rx="4" fill="#2ad88d"/>'+
-        '<path d="M21 20 l-7 15 h7 l-4 12 12-17 h-7 l5-10z" fill="#f8fafc"/>'+
+      '<g class="r37-node" data-node="battery" tabindex="0" role="button" aria-label="Battery bank details">'+hit(503,48,78,132)+
+        '<g transform="translate(521,63)">'+
+          '<rect x="0" y="0" width="43" height="72" rx="8" fill="#0c3853" stroke="#67e4ff" stroke-width="2"/>'+
+          '<rect x="13" y="-7" width="17" height="8" rx="3" fill="#67e4ff"/>'+
+          '<rect class="r37-batt-fill" x="7" y="9" width="29" height="54" rx="4" fill="#2ad88d"/>'+
+          '<path d="M21 20 l-7 15 h7 l-4 12 12-17 h-7 l5-10z" fill="#f8fafc"/>'+
+        '</g>'+
+        '<text id="r37SvgBattery" class="r37-value" x="542" y="158" text-anchor="middle">—</text>'+
+        '<text class="r37-label" x="542" y="173" text-anchor="middle">Battery bank</text>'+
       '</g>'+
-      '<text id="r37SvgBattery" class="r37-value" x="542" y="158" text-anchor="middle">—</text>'+
-      '<text class="r37-label" x="542" y="173" text-anchor="middle">Battery bank</text>'+
-      '<path class="r37-path r37-grid-path" d="M570 104 H635" marker-end="url(#r37ArrowSlate)"/>'+
-      '<g transform="translate(647,50)" stroke="#d3e0ec" stroke-width="2" fill="none">'+
-        '<line x1="24" y1="0" x2="4" y2="100"/><line x1="24" y1="0" x2="44" y2="100"/><line x1="9" y1="72" x2="39" y2="72"/><line x1="13" y1="50" x2="35" y2="50"/><line x1="17" y1="28" x2="31" y2="28"/><line x1="4" y1="100" x2="44" y2="100"/><line x1="17" y1="28" x2="9" y2="50"/><line x1="31" y1="28" x2="39" y2="50"/>'+
+      '<g class="r37-node" data-node="grid" tabindex="0" role="button" aria-label="Grid and system mode details">'+hit(622,42,100,150)+
+        '<g transform="translate(647,50)" stroke="#d3e0ec" stroke-width="2" fill="none">'+
+          '<line x1="24" y1="0" x2="4" y2="100"/><line x1="24" y1="0" x2="44" y2="100"/><line x1="9" y1="72" x2="39" y2="72"/><line x1="13" y1="50" x2="35" y2="50"/><line x1="17" y1="28" x2="31" y2="28"/><line x1="4" y1="100" x2="44" y2="100"/><line x1="17" y1="28" x2="9" y2="50"/><line x1="31" y1="28" x2="39" y2="50"/>'+
+        '</g>'+
+        '<text id="r37SvgGrid" class="r37-value" x="671" y="170" text-anchor="middle">—</text>'+
+        '<text class="r37-label" x="671" y="185" text-anchor="middle">Grid / system mode</text>'+
       '</g>'+
-      '<text id="r37SvgGrid" class="r37-value" x="671" y="170" text-anchor="middle">—</text>'+
-      '<text class="r37-label" x="671" y="185" text-anchor="middle">Grid / system mode</text>'+
     '</svg>';
   }
 
@@ -243,12 +271,28 @@
       '</div>'+
       '<div class="fdg-r37-panel flow-panel">'+
         '<div class="fdg-r37-panel-head"><div><div class="fdg-r37-panel-title"><i>⌘</i>Energy Flow (Typical Day)</div><div class="fdg-r37-panel-sub">Calculated system state + normalized load-profile visualization</div></div><span class="fdg-r37-source">Engine values</span></div>'+
-        '<div class="fdg-r37-flow-wrap">'+flowSvg()+'</div>'+
-        '<div class="fdg-r37-flow-legend">'+
-          '<span><i class="fdg-r37-dot" style="background:#f4c34f"></i>Solar</span>'+
-          '<span><i class="fdg-r37-dot" style="background:#23d7df"></i>Direct daytime load</span>'+
-          '<span><i class="fdg-r37-dot" style="background:#c76bf0"></i>Battery charging / discharge</span>'+
-          '<span><i class="fdg-r37-dot" style="background:#7fa4c7"></i>Grid backup</span>'+
+        '<div class="fdg-r37-flow-wrap">'+flowSvg()+
+          '<div class="fdg-r37-node-card" hidden role="dialog" aria-live="polite"></div>'+
+        '</div>'+
+        '<div class="fdg-r37-timeline">'+
+          '<button type="button" class="fdg-r37-play" data-r37-play aria-pressed="false" aria-label="Play the typical day">▶</button>'+
+          '<div class="fdg-r37-scrub">'+
+            '<input type="range" class="fdg-r37-hour-range" min="0" max="23" step="1" value="12" aria-label="Hour of the typical day">'+
+            '<div class="fdg-r37-scrub-ticks"><span>12AM</span><span>6AM</span><span>12PM</span><span>6PM</span><span>11PM</span></div>'+
+          '</div>'+
+          '<div class="fdg-r37-hour-readout"><strong data-r37-hour-label>12:00 PM</strong><span data-r37-hour-phase>—</span></div>'+
+        '</div>'+
+        '<div class="fdg-r37-hour-stats">'+
+          '<div class="fdg-r37-hour-stat solar"><small>Solar this hour</small><strong data-r37-stat="solar">—</strong></div>'+
+          '<div class="fdg-r37-hour-stat load"><small>Load this hour</small><strong data-r37-stat="load">—</strong></div>'+
+          '<div class="fdg-r37-hour-stat battery"><small>Battery</small><strong data-r37-stat="battery">—</strong></div>'+
+          '<div class="fdg-r37-hour-stat grid"><small>Grid</small><strong data-r37-stat="grid">—</strong></div>'+
+        '</div>'+
+        '<div class="fdg-r37-flow-legend" role="group" aria-label="Highlight one energy flow">'+
+          '<button type="button" data-r37-iso="solar" aria-pressed="false"><i class="fdg-r37-dot" style="background:#f4c34f"></i>Solar</button>'+
+          '<button type="button" data-r37-iso="direct" aria-pressed="false"><i class="fdg-r37-dot" style="background:#23d7df"></i>Direct daytime load</button>'+
+          '<button type="button" data-r37-iso="battery" aria-pressed="false"><i class="fdg-r37-dot" style="background:#c76bf0"></i>Battery charging / discharge</button>'+
+          '<button type="button" data-r37-iso="grid" aria-pressed="false"><i class="fdg-r37-dot" style="background:#7fa4c7"></i>Grid backup</button>'+
         '</div>'+
         '<div class="fdg-r37-allocation">'+
           '<div class="fdg-r37-allocation-head">'+
@@ -268,8 +312,12 @@
           '<div class="fdg-r37-allocation-note" id="r37AllocNote">No export/surplus path is modeled in this view. The bar only shows how the available solar window is assigned to direct daytime load and battery charging.</div>'+
         '</div>'+
         '<div class="fdg-r37-chart-box">'+
-          '<div class="fdg-r37-chart-head"><strong>Typical Day Profile</strong><span>Normalized visualization from selected day/night profile — not a second calculation engine</span></div>'+
-          '<div class="fdg-r37-bars" id="r37Bars"></div>'+
+          '<div class="fdg-r37-chart-head"><strong>Typical Day Profile</strong><span>Engine daily totals spread hour by hour (4.5 h PSH bell curve, selected day/night split) — presentation only, not a second calculation engine</span></div>'+
+          '<div class="fdg-r37-bars-wrap">'+
+            '<div class="fdg-r37-bars" id="r37Bars"></div>'+
+            '<div class="fdg-r37-hour-cursor" aria-hidden="true"></div>'+
+            '<div class="fdg-r37-bar-tip" hidden></div>'+
+          '</div>'+
           '<div class="fdg-r37-time-axis"><span>12AM</span><span>6AM</span><span>12PM</span><span>6PM</span><span>12AM</span></div>'+
         '</div>'+
       '</div>'+
@@ -292,6 +340,7 @@
     dash.addEventListener('click',function(e){
       if(e.target.closest('[data-r37-open-core]')) focusCoreInputs();
     });
+    bindFlowInteractions(dash.querySelector('.flow-panel'));
   }
 
   function buildBottomCards(){
@@ -349,42 +398,336 @@
     return {day:d,night:n};
   }
 
+  /* ── Interactive typical day ──────────────────────────────
+     Spreads the engine's daily totals across 24 hours: day load over
+     06:00–18:00, night load over the rest, design-useful solar on a
+     sine curve. Battery charging is capped at the engine's charge basis;
+     anything beyond it is shown as headroom, never as export. */
+  var flow={panel:null,hour:12,playing:false,timer:null,iso:'',pinned:'',hover:'',alloc:null,model:[]};
+
+  function kwh(x){ return (x||0).toFixed(2)+' kWh'; }
+  function hourLabel(h){ h=h%24; return (h%12||12)+':00 '+(h<12?'AM':'PM'); }
+  function hourShort(h){ h=h%24; return (h%12||12)+(h<12?' AM':' PM'); }
+
+  function hourlyModel(alloc){
+    var shapes=[],sum=0,h;
+    for(h=0;h<24;h++){
+      var s=(h>=6 && h<18) ? Math.max(0,Math.sin(Math.PI*((h-6)+.5)/12)) : 0;
+      shapes.push(s); sum+=s;
+    }
+    var chargeLeft=alloc.isGTI ? 0 : alloc.chargeBasis;
+    var rows=[];
+    for(h=0;h<24;h++){
+      var daylight=(h>=6 && h<18);
+      var solar=sum>0 ? alloc.usefulSolar*shapes[h]/sum : 0;
+      var load=(daylight ? alloc.dayLoad : alloc.nightLoad)/12;
+      var direct=Math.min(load,solar);
+      var surplus=solar-direct;
+      var charge=Math.min(surplus,chargeLeft);
+      chargeLeft-=charge;
+      var deficit=load-direct;
+      rows.push({
+        h:h,sun:shapes[h],solar:solar,load:load,direct:direct,charge:charge,
+        headroom:surplus-charge,
+        fromBattery:alloc.isGTI ? 0 : deficit,
+        fromGrid:alloc.isGTI ? deficit : 0
+      });
+    }
+    return rows;
+  }
+
   function renderBars(){
     var holder=byId('r37Bars');
     if(!holder) return;
-    var ratios=profileRatios();
-    var html='';
-    var values=[];
     var max=0;
-
-    for(var h=0;h<24;h++){
-      var daylight=(h>=6 && h<18);
-      var angle=Math.PI*((h-6)+.5)/12;
-      var sun=daylight ? Math.max(0,Math.sin(angle)) : 0;
-      var load=daylight ? ratios.day/12 : ratios.night/12;
-      var loadScaled=load*9;
-      var solarScaled=sun*.48;
-      var direct=Math.min(loadScaled,solarScaled);
-      var solarExtra=Math.max(0,solarScaled-direct);
-      var night=Math.max(0,loadScaled-direct);
-      var total=direct+solarExtra+night;
-      if(total>max) max=total;
-      values.push({direct:direct,solar:solarExtra,night:night,total:total});
-    }
-    max=max||1;
-
-    values.forEach(function(v){
-      var scale=80/max;
-      var d=Math.max(1,Math.round(v.direct*scale));
-      var s=Math.max(0,Math.round(v.solar*scale));
-      var n=Math.max(1,Math.round(v.night*scale));
-      html+='<div class="fdg-r37-bar">'+
-        '<div class="fdg-r37-seg direct" style="height:'+d+'px"></div>'+
-        (s?'<div class="fdg-r37-seg solar" style="height:'+s+'px"></div>':'')+
-        '<div class="fdg-r37-seg '+(v.night>.045?'night':'grid')+'" style="height:'+n+'px"></div>'+
-      '</div>';
+    flow.model.forEach(function(r){
+      var t=Math.max(r.solar,r.load);
+      if(t>max) max=t;
     });
-    holder.innerHTML=html;
+    if(max<=0){ holder.innerHTML=''; return; }
+    var scale=84/max;
+    function seg(cls,flowKey,v){
+      if(v<=0.0005) return '';
+      return '<div class="fdg-r37-seg '+cls+'" data-flow="'+flowKey+'" style="height:'+Math.max(1,v*scale).toFixed(1)+'px"></div>';
+    }
+    holder.innerHTML=flow.model.map(function(r){
+      return '<div class="fdg-r37-bar" data-h="'+r.h+'">'+
+        seg('direct','direct',r.direct)+
+        seg('solar','solar battery',r.charge)+
+        seg('headroom','solar',r.headroom)+
+        seg('night','battery',r.fromBattery)+
+        seg('grid','grid',r.fromGrid)+
+      '</div>';
+    }).join('');
+  }
+
+  function hourPhase(r){
+    if(!r || (r.solar<=0 && r.load<=0)) return 'Waiting for engine values';
+    if(r.solar<=0.0005){
+      if(r.fromBattery>0) return 'Night · battery supplying loads';
+      if(r.fromGrid>0) return 'Night · grid supplying loads';
+      return 'Night · no modeled load';
+    }
+    if(r.fromBattery>0.0005) return 'Low sun · battery tops up loads';
+    if(r.fromGrid>0.0005) return 'Low sun · grid tops up loads';
+    if(r.charge>0.0005) return 'Solar serving loads + charging battery';
+    if(r.headroom>0.0005) return 'Solar serving loads · battery charge basis met';
+    return 'Solar serving loads';
+  }
+
+  var PATH_ACTIVE={
+    r37PSolar:function(r){ return r.solar>0.0005; },
+    r37PDirect:function(r){ return r.solar>0.0005; },
+    r37PCharge:function(r){ return r.charge>0.0005; },
+    r37PDischarge:function(r){ return r.fromBattery>0.0005; },
+    r37PGrid:function(r){ return r.fromGrid>0.0005; }
+  };
+  var NODE_LINKS={
+    sun:{paths:['r37PSolar'],nodes:['sun','pv']},
+    pv:{paths:['r37PSolar','r37PDirect'],nodes:['sun','pv','load']},
+    load:{paths:['r37PDirect','r37PCharge','r37PDischarge','r37PGrid'],nodes:['pv','load','battery','grid']},
+    battery:{paths:['r37PCharge','r37PDischarge'],nodes:['load','battery']},
+    grid:{paths:['r37PGrid'],nodes:['load','grid']}
+  };
+
+  function applyHour(h){
+    var panel=flow.panel;
+    if(!panel) return;
+    flow.hour=Math.max(0,Math.min(23,h|0));
+    var r=flow.model[flow.hour];
+    var svg=panel.querySelector('.fdg-r37-flow-svg');
+    if(!r || !svg) return;
+
+    Object.keys(PATH_ACTIVE).forEach(function(id){
+      var on=PATH_ACTIVE[id](r);
+      var path=svg.querySelector('#'+id);
+      var dots=svg.querySelector('.r37-particles[data-for="'+id+'"]');
+      if(path) path.classList.toggle('is-idle',!on);
+      if(dots) dots.classList.toggle('is-idle',!on);
+    });
+    var sunIcon=svg.querySelector('.r37-sun-icon');
+    var moon=svg.querySelector('.r37-moon-icon');
+    if(sunIcon) sunIcon.style.opacity=r.sun>0 ? (0.3+0.7*r.sun).toFixed(2) : '0.12';
+    if(moon) moon.style.opacity=r.sun>0 ? '0' : '0.9';
+    var battFill=svg.querySelector('.r37-batt-fill');
+    if(battFill) battFill.setAttribute('fill',r.charge>0.0005 ? '#2ad88d' : (r.fromBattery>0.0005 ? '#c76bf0' : '#2a8f6a'));
+
+    var range=panel.querySelector('.fdg-r37-hour-range');
+    if(range && Number(range.value)!==flow.hour) range.value=flow.hour;
+    var label=panel.querySelector('[data-r37-hour-label]');
+    if(label) label.textContent=hourLabel(flow.hour)+' – '+hourLabel(flow.hour+1);
+    var phase=panel.querySelector('[data-r37-hour-phase]');
+    if(phase) phase.textContent=hourPhase(r);
+
+    function stat(key,value){
+      var el=panel.querySelector('[data-r37-stat="'+key+'"]');
+      if(el) el.textContent=value;
+    }
+    var empty=!(flow.alloc && flow.alloc.daily>0);
+    stat('solar',empty?'—':kwh(r.solar));
+    stat('load',empty?'—':kwh(r.load));
+    stat('battery',empty?'—':(flow.alloc.isGTI?'Not used':(r.charge>0.0005?'+'+kwh(r.charge)+' charging':(r.fromBattery>0.0005?'−'+kwh(r.fromBattery)+' supplying':'Idle'))));
+    stat('grid',empty?'—':(r.fromGrid>0.0005?kwh(r.fromGrid)+' drawn':(val('auto-sys-type','hybrid')==='offgrid'?'Not connected':'Standby')));
+
+    var bars=panel.querySelectorAll('.fdg-r37-bar');
+    Array.prototype.forEach.call(bars,function(b){
+      b.classList.toggle('is-active',Number(b.getAttribute('data-h'))===flow.hour);
+    });
+    var cursor=panel.querySelector('.fdg-r37-hour-cursor');
+    var active=panel.querySelector('.fdg-r37-bar.is-active');
+    if(cursor){
+      if(active){
+        cursor.style.left=(active.offsetLeft+active.offsetWidth/2)+'px';
+        cursor.style.display='block';
+      } else cursor.style.display='none';
+    }
+    if(flow.pinned) showNodeCard(flow.pinned);
+  }
+
+  function setPlaying(on){
+    var panel=flow.panel;
+    flow.playing=on;
+    if(flow.timer){ window.clearInterval(flow.timer); flow.timer=null; }
+    var btn=panel && panel.querySelector('[data-r37-play]');
+    if(btn){
+      btn.textContent=on?'❚❚':'▶';
+      btn.setAttribute('aria-pressed',on?'true':'false');
+      btn.setAttribute('aria-label',on?'Pause the typical day':'Play the typical day');
+    }
+    if(on){
+      flow.timer=window.setInterval(function(){
+        if(document.hidden) return;
+        applyHour((flow.hour+1)%24);
+      },700);
+    }
+  }
+
+  function highlightNode(node){
+    var svg=flow.panel && flow.panel.querySelector('.fdg-r37-flow-svg');
+    if(!svg) return;
+    var links=node ? NODE_LINKS[node] : null;
+    svg.classList.toggle('has-focus',!!links);
+    Array.prototype.forEach.call(svg.querySelectorAll('.r37-node'),function(n){
+      var key=n.getAttribute('data-node');
+      n.classList.toggle('is-related',!!links && links.nodes.indexOf(key)>=0);
+      n.classList.toggle('is-selected',key===flow.pinned);
+    });
+    Array.prototype.forEach.call(svg.querySelectorAll('.r37-path'),function(p){
+      p.classList.toggle('is-related',!!links && links.paths.indexOf(p.id)>=0);
+    });
+    Array.prototype.forEach.call(svg.querySelectorAll('.r37-particles'),function(g){
+      g.classList.toggle('is-related',!!links && links.paths.indexOf(g.getAttribute('data-for'))>=0);
+    });
+  }
+
+  function nodeDetails(node){
+    var a=flow.alloc || solarAllocation();
+    var r=flow.model[flow.hour] || {};
+    var ratios=profileRatios();
+    var at=hourShort(flow.hour);
+    var arch=val('auto-sys-type','hybrid');
+    var rows;
+    if(node==='sun') rows={title:'Solar resource',lines:[
+      ['Design-useful solar',kwh(a.usefulSolar)+'/day'],
+      ['Peak sun hours',a.sunHours.toFixed(1)+' h'],
+      ['Design-loss allowance',Math.round((a.allowance-1)*100)+'%'],
+      ['At '+at,kwh(r.solar)]]};
+    else if(node==='pv') rows={title:'PV array',lines:[
+      ['Installed',txt('out-pkwp')],
+      ['Panels',txt('out-panels')],
+      ['Required solar window',kwh(a.required)+'/day'],
+      ['Output at '+at,kwh(r.solar)]]};
+    else if(node==='load') rows={title:'Loads & inverter hub',lines:[
+      ['Daily equivalent',kwh(a.daily)],
+      ['Daytime load ('+Math.round(ratios.day*100)+'%)',kwh(a.dayLoad)],
+      ['Night load ('+Math.round(ratios.night*100)+'%)',kwh(a.nightLoad)],
+      ['Inverter',txt('out-inverter')],
+      ['Load at '+at,kwh(r.load)]]};
+    else if(node==='battery') rows={title:'Battery bank',lines:a.isGTI ? [
+      ['Configuration','Grid-tied · no battery'],
+      ['Night load source','Grid']] : [
+      ['Bank',txt('out-battery')],
+      ['Night + surge reserve',kwh(a.usableBattery)],
+      ['Daily charge basis (80% DoD)',kwh(a.chargeBasis)],
+      ['At '+at,r.charge>0.0005?'+'+kwh(r.charge)+' charging':(r.fromBattery>0.0005?'−'+kwh(r.fromBattery)+' supplying':'Idle')]]};
+    else rows={title:'Grid / system mode',lines:[
+      ['Architecture',architectureLabel()],
+      ['Electrical',phaseLabel()],
+      ['Grid role',arch==='offgrid'?'Not connected':(arch==='gridtie'?'Supplies night load':'Standby backup')],
+      ['Drawn at '+at,kwh(r.fromGrid)]]};
+    return rows;
+  }
+
+  function showNodeCard(node){
+    var panel=flow.panel;
+    var card=panel && panel.querySelector('.fdg-r37-node-card');
+    var wrap=panel && panel.querySelector('.fdg-r37-flow-wrap');
+    var svg=panel && panel.querySelector('.fdg-r37-flow-svg');
+    if(!card || !wrap || !svg) return;
+    if(!node){ card.hidden=true; return; }
+    var d=nodeDetails(node);
+    card.innerHTML='<div class="fdg-r37-node-card-head"><strong>'+d.title+'</strong><button type="button" data-r37-card-close aria-label="Close details">×</button></div>'+
+      d.lines.map(function(l){ return '<div class="fdg-r37-node-card-row"><span>'+l[0]+'</span><b>'+l[1]+'</b></div>'; }).join('');
+    card.hidden=false;
+    var hitRect=svg.querySelector('.r37-node[data-node="'+node+'"] .r37-hit');
+    var wrapBox=wrap.getBoundingClientRect();
+    var box=hitRect ? hitRect.getBoundingClientRect() : wrapBox;
+    var center=box.left+box.width/2-wrapBox.left;
+    var left=center<wrap.clientWidth/2 ?
+      box.right-wrapBox.left+8 :
+      box.left-wrapBox.left-card.offsetWidth-8;
+    left=Math.max(6,Math.min(wrap.clientWidth-card.offsetWidth-6,left));
+    card.style.left=left+'px';
+  }
+
+  function selectNode(node){
+    flow.pinned=(flow.pinned===node) ? '' : node;
+    highlightNode(flow.pinned);
+    showNodeCard(flow.pinned);
+  }
+
+  function setIso(key){
+    var panel=flow.panel;
+    flow.iso=(flow.iso===key) ? '' : key;
+    if(flow.iso) panel.setAttribute('data-r37-iso',flow.iso);
+    else panel.removeAttribute('data-r37-iso');
+    Array.prototype.forEach.call(panel.querySelectorAll('button[data-r37-iso]'),function(b){
+      b.setAttribute('aria-pressed',b.getAttribute('data-r37-iso')===flow.iso?'true':'false');
+    });
+  }
+
+  function showBarTip(bar){
+    var panel=flow.panel;
+    var tip=panel.querySelector('.fdg-r37-bar-tip');
+    var wrap=panel.querySelector('.fdg-r37-bars-wrap');
+    if(!tip || !wrap) return;
+    if(!bar){ tip.hidden=true; return; }
+    var r=flow.model[Number(bar.getAttribute('data-h'))];
+    if(!r) return;
+    var lines=[['Solar output',r.solar,'solar'],['Load',r.load,'load']];
+    if(r.direct>0.0005) lines.push(['→ Direct to loads',r.direct,'direct']);
+    if(r.charge>0.0005) lines.push(['→ Battery charging',r.charge,'charge']);
+    if(r.headroom>0.0005) lines.push(['Solar headroom (unassigned)',r.headroom,'headroom']);
+    if(r.fromBattery>0.0005) lines.push(['Battery supplies',r.fromBattery,'battery']);
+    if(r.fromGrid>0.0005) lines.push(['Grid supplies',r.fromGrid,'grid']);
+    tip.innerHTML='<strong>'+hourLabel(r.h)+' – '+hourLabel(r.h+1)+'</strong>'+
+      lines.map(function(l){ return '<div class="fdg-r37-tip-row '+l[2]+'"><span>'+l[0]+'</span><b>'+kwh(l[1])+'</b></div>'; }).join('');
+    tip.hidden=false;
+    var center=bar.offsetLeft+bar.offsetWidth/2;
+    var left=Math.max(0,Math.min(wrap.clientWidth-tip.offsetWidth,center-tip.offsetWidth/2));
+    tip.style.left=left+'px';
+  }
+
+  function bindFlowInteractions(panel){
+    if(!panel || flow.panel) return;
+    flow.panel=panel;
+    var svg=panel.querySelector('.fdg-r37-flow-svg');
+
+    svg.addEventListener('mouseover',function(e){
+      var n=e.target.closest('.r37-node');
+      if(n) highlightNode(n.getAttribute('data-node'));
+    });
+    svg.addEventListener('mouseleave',function(){ highlightNode(flow.pinned); });
+    svg.addEventListener('click',function(e){
+      var n=e.target.closest('.r37-node');
+      if(n) selectNode(n.getAttribute('data-node'));
+    });
+    svg.addEventListener('keydown',function(e){
+      var n=e.target.closest('.r37-node');
+      if(n && (e.key==='Enter' || e.key===' ')){ e.preventDefault(); selectNode(n.getAttribute('data-node')); }
+    });
+    svg.addEventListener('focusin',function(e){
+      var n=e.target.closest('.r37-node');
+      if(n) highlightNode(n.getAttribute('data-node'));
+    });
+    svg.addEventListener('focusout',function(){ highlightNode(flow.pinned); });
+
+    panel.addEventListener('click',function(e){
+      if(e.target.closest('[data-r37-card-close]')){ selectNode(flow.pinned); return; }
+      if(e.target.closest('[data-r37-play]')){ setPlaying(!flow.playing); return; }
+      var iso=e.target.closest('button[data-r37-iso]');
+      if(iso){ setIso(iso.getAttribute('data-r37-iso')); return; }
+      var bar=e.target.closest('.fdg-r37-bar');
+      if(bar){ setPlaying(false); applyHour(Number(bar.getAttribute('data-h'))); }
+    });
+    document.addEventListener('click',function(e){
+      if(flow.pinned && !e.target.closest('.flow-panel .r37-node, .fdg-r37-node-card')) selectNode(flow.pinned);
+    });
+    document.addEventListener('keydown',function(e){
+      if(e.key==='Escape' && flow.pinned) selectNode(flow.pinned);
+    });
+
+    var range=panel.querySelector('.fdg-r37-hour-range');
+    range.addEventListener('input',function(){
+      setPlaying(false);
+      applyHour(Number(range.value));
+    });
+
+    var bars=panel.querySelector('#r37Bars');
+    bars.addEventListener('mousemove',function(e){ showBarTip(e.target.closest('.fdg-r37-bar')); });
+    bars.addEventListener('mouseleave',function(){ showBarTip(null); });
+
+    window.addEventListener('resize',function(){ applyHour(flow.hour); });
   }
 
   function phaseLabel(){
@@ -489,6 +832,8 @@
     setText('r37InputArch',architectureLabel());
 
     var alloc=solarAllocation();
+    flow.alloc=alloc;
+    flow.model=hourlyModel(alloc);
     setText('r37SvgSolar',alloc.usefulSolar>0 ? alloc.usefulSolar.toFixed(2)+' kWh' : '—');
     setText('r37SvgPV',pv || panels || '—');
     setText('r37SvgLoad',alloc.dayLoad>0 ? alloc.dayLoad.toFixed(2)+' kWh' : '—');
@@ -572,6 +917,7 @@
     if(readyEl) readyEl.style.color=ready?'#53e19d':'#f6c451';
 
     renderBars();
+    applyHour(flow.hour);
   }
 
   function observe(){
