@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon: sun over a solar panel, on navy. Vector, so one file covers every density. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#0B1F3A"
+        android:pathData="M24,4h60a20,20 0 0 1 20,20v60a20,20 0 0 1 -20,20h-60a20,20 0 0 1 -20,-20v-60a20,20 0 0 1 20,-20z" />
+    <!-- sun -->
+    <path android:fillColor="#F5A623"
+        android:pathData="M54,20a12,12 0 1 1 0,24a12,12 0 1 1 0,-24z" />
+    <path android:strokeColor="#F5A623" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M54,10v5 M54,49v5 M34,32h5 M69,32h5 M40,18l3.5,3.5 M64.5,42.5l3.5,3.5 M68,18l-3.5,3.5 M43.5,42.5l-3.5,3.5" />
+    <!-- panel (tilted quad) -->
+    <path android:fillColor="#2F80ED"
+        android:pathData="M30,60h48l8,30h-64z" />
+    <path android:strokeColor="#0B1F3A" android:strokeWidth="2"
+        android:pathData="M46,60l-3,30 M62,60l3,30 M27,70h54 M24.5,80h59" />
+</vector>
