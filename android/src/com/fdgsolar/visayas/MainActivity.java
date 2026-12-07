@@ -179,15 +179,45 @@ public class MainActivity extends Activity {
                 InputStream in = getAssets().open("www" + path);
                 String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
                 String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
-                WebResourceResponse r = new WebResourceResponse(mime, "UTF-8", in);
                 Map<String, String> h = new HashMap<>();
                 h.put("Cache-Control", "no-cache");
                 h.put("Access-Control-Allow-Origin", "*");
+                if (path.endsWith("/index.html")) {
+                    // Rewrite only the page's own <head> (the first </head>): the popup templates
+                    // further down sit inside inline <script> blocks, and putting a </script> tag
+                    // into them would end the app's main script early and break it.
+                    // In the head: defer the CDN script so a slow network can't hold up the
+                    // first paint, then add the phone/tablet layer.
+                    String html = new String(readAll(in), "UTF-8");
+                    int end = html.indexOf("</head>");
+                    if (end > 0) {
+                        String head = html.substring(0, end)
+                            .replace("<script src=\"https://", "<script defer src=\"https://");
+                        html = head
+                            + "<link rel=\"stylesheet\" href=\"./_fdg_mobile.css\">"
+                            + "<script src=\"./_fdg_mobile.js\" defer></script>"
+                            + html.substring(end);
+                    }
+                    byte[] out = html.getBytes("UTF-8");
+                    WebResourceResponse r = new WebResourceResponse(mime, "UTF-8",
+                        new java.io.ByteArrayInputStream(out));
+                    r.setResponseHeaders(h);
+                    return r;
+                }
+                WebResourceResponse r = new WebResourceResponse(mime, "UTF-8", in);
                 r.setResponseHeaders(h);
                 return r;
             } catch (IOException e) {
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", new HashMap<String, String>(), null);
             }
+        }
+
+        byte[] readAll(InputStream in) throws IOException {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toByteArray();
         }
 
         @Override

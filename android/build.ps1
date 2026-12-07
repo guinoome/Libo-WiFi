@@ -68,6 +68,13 @@ foreach ($r in $refs) {
   } else { Write-Warning "linked file missing: $r" }
 }
 
+# Overlay files shipped by the Android wrapper (mobile.css, mobile.js, etc.)
+$extras = Join-Path $here 'assets\www'
+if (Test-Path $extras) {
+  Copy-Item -Recurse -Force "$extras\*" "$build\assets\www\"
+  Write-Host "  bundled Android-only extras from assets/www"
+}
+
 # --- resources + manifest ----------------------------------------------------
 Run $aapt2 compile --dir "$here\res" -o "$build\res.zip"
 Run $aapt2 link -o "$build\unsigned.apk" -I $androidJar --manifest "$here\AndroidManifest.xml" `

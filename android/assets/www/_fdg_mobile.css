@@ -1,0 +1,75 @@
+/* FDG Solar: phone and tablet layer, loaded only by the Android app.
+   Presentation only: no ids, handlers or calculations are touched.
+
+   Root cause this fixes: the desktop shell locks html/body at 100vh with
+   overflow:hidden and scrolls only the inner .main panel. Below 768px the app's
+   own rule sets .app to height:auto, so .main grows to its full height and stops
+   scrolling while the body still refuses to: nothing on the page can scroll.
+   On phones and portrait tablets the whole document scrolls instead. */
+
+@media (max-width: 900px) {
+  html {
+    height: auto !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    height: auto !important;
+    min-height: 100%;
+    overflow: visible !important;
+    overscroll-behavior-y: none;
+  }
+  .app  { height: auto !important; overflow: visible !important; }
+  .main { height: auto !important; overflow: visible !important; min-height: 100vh; }
+
+  /* The original top-right menu button toggles .sidebar.open, which the newer
+     layout overrides, so tapping it did nothing. The gold menu button is the one that works. */
+  .mobile-menu-toggle, #mobileBackdrop { display: none !important; }
+
+  /* Rooftop Designer: the map needs every finger drag for pan and draw, and must
+     leave room above and below it to scroll the page. */
+  #view-roof .rd-stage { height: min(64vh, 620px) !important; }
+  #view-roof .rd-stage canvas { touch-action: none; }
+
+  /* Set by _fdg_mobile.js on grids and rows that are wider than the screen. */
+  .fdg-stack { grid-template-columns: minmax(0, 1fr) !important; }
+  .fdg-stack > * { grid-column: auto !important; min-width: 0; }
+  .fdg-wrap { flex-wrap: wrap !important; }
+  .fdg-wrap > * { min-width: 0; max-width: 100%; }
+  table.fdg-xtable { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Cloud Sync dialog: the global input style stretched its checkboxes to 80-130px. */
+  #cloud-dialog-bg input[type="checkbox"] { width: auto !important; flex: 0 0 auto; }
+
+  /* Dialogs that can be taller than a phone screen. */
+  .pl-modal { max-height: 86vh; }
+}
+
+/* Phones */
+@media (max-width: 600px) {
+  .main { padding-left: 10px !important; padding-right: 10px !important; }
+
+  /* Inputs at 16px stop Android from zooming the page when a field is focused. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+}
+
+/* Phones and portrait tablets (the app's own mobile breakpoint is 850px). */
+@media (max-width: 850px) {
+  .main { padding-bottom: 96px !important; }
+
+  /* Bigger, thumb-reachable menu button at the bottom left. */
+  .fdg-r37-sidebar-handle {
+    top: auto !important;
+    bottom: 16px !important;
+    left: 12px !important;
+    width: 52px !important;
+    height: 52px !important;
+    border-radius: 50% !important;
+    background: linear-gradient(135deg, #f59e0b, #fbbf24) !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .5) !important;
+    z-index: 1000 !important;
+  }
+  .fdg-r37-sidebar-handle span::after { color: #0b1f3a !important; font-size: 22px !important; }
+  body.fdg-r37-nav-open .fdg-r37-sidebar-handle { opacity: 0; pointer-events: none; }
+}
