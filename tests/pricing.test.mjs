@@ -81,8 +81,10 @@ test('zero project costs nothing, discount never makes a negative quote', () => 
   assert.equal(r.finalC, 0); assert.equal(r.discountC, 0);
 });
 
-test('unknown rule falls back to exact (never silently to rounding)', () => {
-  assert.equal(P.compute(L({ rule: 'nope' })).rule, 'exact');
+test('unknown rule falls back to the default, never silently to rounding', () => {
+  const r = P.compute(L({ rule: 'nope', lines: [{ key: 'a', qty: 1, unitPrice: 389183.01 }] }));
+  assert.equal(r.rule, P.DEFAULT_RULE);
+  assert.equal(r.roundingC, 0);
 });
 
 /* ── registry rules ───────────────────────────────────────────── */
@@ -129,4 +131,34 @@ test('detect() never mutates or removes items', () => {
   const before = JSON.stringify(items);
   R.detect(items, { vatMode: 'in' });
   assert.equal(JSON.stringify(items), before);
+});
+
+// ---- "computed" rule: field-rate precision (owner instruction 2026-12-14) ----
+test('computed rule is the default for new quotes; legacy and exact still available', () => {
+  assert.equal(P.DEFAULT_RULE, 'computed');
+  assert.ok(P.RULES.exact && P.RULES['legacy-rev361']);
+});
+
+test('precise(): deterministic, never below cost, +0.35%…+2.5% (+≤97 centavos)', () => {
+  for (const raw of [16620, 22800, 77700, 1770, 114000, 30000]) {
+    const a = P.precise(raw, 'k|' + raw), b = P.precise(raw, 'k|' + raw);
+    assert.equal(a, b, 'same key → same amount');
+    assert.ok(a > raw * 1.0035 - 0.01 && a <= raw * 1.025 + 0.98, `${raw} → ${a}`);
+  }
+  assert.notEqual(P.precise(77700, 'labor|10.450|7770000'), P.precise(77700, 'labor|12.650|7770000'));
+});
+
+test('computed component cost is not a round number; legacy stays byte-identical', () => {
+  const c = P.componentCost(16620, 'computed', 'mount|16620');
+  assert.ok(c > 16620 && Math.round(c * 100) % 100 !== 0, String(c));
+  assert.equal(P.componentCost(16620, 'legacy-rev361'), legacyApplyCeiling(16620));
+  assert.equal(P.componentCost(16620, 'exact'), 16620);
+});
+
+test('irregular(): rejects totals ending in 0 pesos or .00', () => {
+  assert.equal(P.irregular(40013535), true);    // ₱400,135.35
+  assert.equal(P.irregular(30864279), true);    // ₱308,642.79
+  assert.equal(P.irregular(40013500), false);   // .00
+  assert.equal(P.irregular(40013035), false);   // ends in 0 pesos
+  assert.equal(P.irregular(0), false);
 });

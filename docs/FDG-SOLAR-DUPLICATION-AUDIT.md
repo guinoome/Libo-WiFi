@@ -23,3 +23,9 @@ Register of findings: [FDG-SOLAR-DUPLICATION-REGISTER.md](FDG-SOLAR-DUPLICATION-
 | E | Unused captive-portal assets | not removed (needs owner confirmation) | OPEN |
 
 Method and re-run: static scan (ids, global functions, listeners) + the registry rules on every quote. Re-run after any pricing change with `node --test tests/pricing.test.mjs` and `scratchpad/pdfharness/regress.mjs`.
+
+## Addendum 2026-12-14 — add-on service controls (owner report)
+
+| # | Finding | Resolution | Status |
+|---|---|---|---|
+| C-13 | Add-on services (blueprint sign & seal, HOA/permit, net metering) could be switched on in **two places** on the Quotation page: the Quote Studio "Add-on services" card and the older checkbox rows in System Configuration. Charged once (one checkbox per service underneath), but two controls for one charge. | Quote Studio card is the **only** on/off control; the older checkbox rows are hidden (kept in the DOM for the engine, snapshots and documents); the fee fields stay editable and say "include it in Add-on services". | **RESOLVED** |

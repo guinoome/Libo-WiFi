@@ -7,10 +7,12 @@ Automated by the implementer; **owner acceptance pending** (release handover §2
 
 | Area | Result | Evidence |
 |---|---|---|
-| Pricing engine unit tests | **PASS 18/18** | `node --test tests/pricing.test.mjs` |
+| Pricing engine unit tests | **PASS 22/22** | `node --test tests/pricing.test.mjs` |
 | Engineering regression vs baseline (5 scenarios) | **PASS** — PV kWp, panels, inverter, battery, labour, monthly savings, yearly generation, catalogue prices identical | `regress.mjs` (headless Chrome, baseline and branch side by side) |
 | Legacy rule reproduces baseline totals | **PASS** — all 5 scenarios identical to the centavo (₱580,000.00 · ₱890,600.00 · ₱624,000.00 · ₱353,000.00 · ₱916,000.00) | `regress.mjs` |
-| Exact rule = sum of charges | **PASS** — e.g. default ₱577,820.00, VAT-in + all services ₱887,940.40, logistics 2,750.55 → ₱580,570.55 | `regress.mjs`, browser |
+| Computed rule (default): sum of charges, never ends in 0 / .00, deterministic | **PASS** — default ₱578,771.71; VAT-in + all services ₱889,101.49; 23 panels + mob/logistics ₱622,812.41; 2 panels + 2 batteries ₱350,927.64; 30 panels ₱915,355.94; 7/12/41 panels ₱457,983.55 / ₱509,037.67 / ₱784,179.88 | `regress.mjs`, browser |
+| Saved computed quote reopens identical | **PASS** — ₱578,771.71 → ₱578,771.71 | `history.mjs` |
+| Add-on services: one control per charge | **PASS** — 3 duplicate toggles hidden, Studio card drives them, fees editable | browser |
 | Quote history: pre-change quote reopens unchanged | **PASS** — ₱788,120.00 → ₱788,120.00, legacy rule, same reference | `history.mjs` |
 | New snapshots carry rule, discount, 17-field project model, pricing | **PASS** | `history.mjs` |
 | Workflow: roof-limited warning, validated state, changed-since-save | **PASS** | `history.mjs` |

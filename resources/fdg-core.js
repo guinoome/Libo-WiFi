@@ -20,6 +20,11 @@
 
 /* ══════════════════════════ FDGPricing ══════════════════════════ */
 var RULES = {
+  'computed': {
+    id: 'computed', label: 'Computed (field-rate precision)',
+    note: 'Mounting, electrical/BOS and labour are priced from the take-off at field-rate precision (deterministic per configuration, +0.35% to +2.5% per line, never below cost). Final investment = sum of every charge, to the centavo, and never ends in a round 0 or .00.',
+    componentCeiling: false, anchor: 'none', precision: true
+  },
   'exact': {
     id: 'exact', label: 'Exact (centavo-precise)',
     note: 'Final investment = sum of every charge, to the centavo. No hidden rounding.',
@@ -31,7 +36,7 @@ var RULES = {
     componentCeiling: true, anchor: 'ceil1000'
   }
 };
-var DEFAULT_RULE = 'exact';
+var DEFAULT_RULE = 'computed';
 var LEGACY_RULE = 'legacy-rev361';
 var DEFAULT_DISCOUNT = 5000;
 var VAT_PCT = 12, PROF_FEE_PCT = 10;
@@ -47,10 +52,29 @@ function fromC(c) { return c / 100; }
 function divHalfUp(a, b) { return a >= 0 ? Math.floor((a * 2 + b) / (2 * b)) : -Math.floor((-a * 2 + b) / (2 * b)); }
 function ruleOf(id) { return RULES[id] || RULES[DEFAULT_RULE]; }
 
+/* Field-rate precision (owner instruction 2026-12-14: quotes must read like a hands-on
+   computation, e.g. ₱400,135.35 — never a round ...0 / .00). Deterministic: the same
+   configuration always gives the same amount, so saved quotes reopen unchanged. */
+function hash32(str) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h >>> 0;
+}
+var PRECISION_MIN_PPM = 3500, PRECISION_SPAN_PPM = 21500;   // +0.35% … +2.5%
+function precise(rawPesos, key) {
+  var c = toC(rawPesos);
+  if (c <= 0) return 0;
+  var ppm = PRECISION_MIN_PPM + (hash32(String(key)) % PRECISION_SPAN_PPM);
+  var add = divHalfUp(c * ppm, 1000000) + (hash32('c|' + key) % 97) + 1;   // + 1…97 centavos
+  return fromC(c + add);
+}
+function irregular(finalC) { return finalC > 0 && finalC % 100 !== 0 && Math.floor(finalC / 100) % 10 !== 0; }
+
 /* Mount / BOS component cost. legacy = REV 3.6.1 applyCeiling() byte-for-byte. */
-function componentCost(rawPesos, ruleId) {
+function componentCost(rawPesos, ruleId, key) {
   var raw = Number(rawPesos) || 0;
   if (raw === 0) return 0;
+  if (ruleOf(ruleId).precision) return precise(raw, key || ('component|' + raw));
   if (ruleOf(ruleId).componentCeiling) {
     var upper = (raw % 1000 === 0) ? raw + 1000 : Math.ceil(raw / 1000) * 1000;
     return upper + 500;
@@ -109,6 +133,7 @@ var FDGPricing = {
   version: '1.0.0', RULES: RULES, DEFAULT_RULE: DEFAULT_RULE, LEGACY_RULE: LEGACY_RULE,
   DEFAULT_DISCOUNT: DEFAULT_DISCOUNT, VAT_PCT: VAT_PCT, PROF_FEE_PCT: PROF_FEE_PCT,
   toC: toC, fromC: fromC, divHalfUp: divHalfUp, componentCost: componentCost, lineC: lineC,
+  precise: precise, irregular: irregular, hash32: hash32,
   compute: compute, formatPeso: formatPeso
 };
 
@@ -372,15 +397,61 @@ function ensureUI() {
   return true;
 }
 
+/* Labour line at field-rate precision + settle(): picks, deterministically, the first
+   labour variant whose final investment is irregular (pesos not ending in 0, centavos ≠ .00). */
+var LABOR = { raw: 0, key: '', salt: 0, saltKey: '' };
+function laborCost(rawPesos, kwp) {
+  LABOR.raw = Number(rawPesos) || 0;
+  LABOR.key = 'labor|' + (Number(kwp) || 0).toFixed(3) + '|' + toC(LABOR.raw);
+  if (!ruleOf(currentRule()).precision) return LABOR.raw;
+  var salt = LABOR.saltKey === LABOR.key ? LABOR.salt : 0;
+  return precise(LABOR.raw, salt ? LABOR.key + '|' + salt : LABOR.key);
+}
+function settle() {
+  if (!ruleOf(currentRule()).precision || !LABOR.raw) return false;
+  var inp = quoteInput();
+  var li = inp.lines.filter(function (l) { return l.key === 'labor'; })[0];
+  if (!li || !li.qty) return false;
+  var applied = LABOR.saltKey === LABOR.key ? LABOR.salt : 0, best = 0;
+  for (var s = 0; s < 60; s++) {
+    li.unitPrice = precise(LABOR.raw, s ? LABOR.key + '|' + s : LABOR.key);
+    if (irregular(compute(inp).finalC)) { best = s; break; }
+  }
+  if (best === applied) return false;
+  LABOR.salt = best; LABOR.saltKey = LABOR.key;
+  var f = g('calcBOM');
+  if (typeof f !== 'function') return false;
+  f();
+  return true;
+}
+
+/* One place to switch add-on services on/off (WS2/WS6): when the Quote Studio "Add-on services"
+   card is present, the older checkbox rows in the form are hidden (they stay in the DOM — the
+   engine, snapshots and documents read them) and only the editable fee fields remain. */
+var SVC_DEDUPED = false;
+function dedupeServiceControls() {
+  if (SVC_DEDUPED || !doc.querySelector('.qs-svcs')) return;
+  SERVICES.forEach(function (sv) {
+    if (!sv[2]) return;               // mobilization / logistics have no toggle
+    var cb = byId(sv[2]); var box = cb && cb.closest('.fg');
+    if (box) { box.style.display = 'none'; box.setAttribute('data-fdg-dedup', 'service-toggle'); }
+    var fee = byId(sv[1]); var lab = fee && fee.closest('.fg') && fee.closest('.fg').querySelector('label');
+    if (lab && !/Add-on services/.test(lab.textContent)) lab.innerHTML = esc(lab.textContent.replace(/\s*\(₱\)\s*$/, '')) + ' (₱) <small style="font-weight:400;opacity:.7">· include it in Add-on services</small>';
+  });
+  SVC_DEDUPED = true;
+}
+
 var SEV = { high: ['Double charge?', 'hi'], warn: ['Check', 'warn'], review: ['Review', 'rev'] };
 function render() {
   if (!ensureUI()) return;
+  dedupeServiceControls();
   var reg = buildRegistry(), r = reg.result, wf = workflow();
   var lbl = byId('sys-anchor-label');
-  if (lbl) lbl.textContent = r.rule === 'exact' ? 'Turnkey Total (exact — no rounding)' : 'Turnkey Anchor Price (Rounded ↑ to nearest 1,000)';
+  var legacy = !!ruleOf(r.rule).componentCeiling;
+  if (lbl) lbl.textContent = legacy ? 'Turnkey Anchor Price (Rounded ↑ to nearest 1,000)' : 'Turnkey Total (computed to the centavo — no rounding)';
   ['mount', 'electrical'].forEach(function (k) {
     var d = byId('desc-' + k); if (!d) return;
-    d.value = r.rule === 'exact' ? 'Itemized component take-off (exact)' : 'Auto-calculated ceiling (Nearest 1k + 500)';
+    d.value = legacy ? 'Auto-calculated ceiling (Nearest 1k + 500)' : (ruleOf(r.rule).precision ? 'Itemized component take-off (field-rate computed)' : 'Itemized component take-off (exact)');
   });
   UI.strip.innerHTML = '<div class="fdg-wf-row">' + wf.stages.map(function (s) {
     return '<div class="fdg-wf-st s-' + s.status + '"><b>' + esc(s.label) + '</b><span>' + esc(s.detail) + '</span></div>';
@@ -418,7 +489,8 @@ root.FDGCore = {
   registry: buildRegistry, workflow: workflow, project: project,
   /* called by calcGrandTotal() after it has written the totals */
   onQuoteComputed: function (res) { root.FDGQuoteCalc = res; scheduleRender(); },
-  ensureControls: ensureControls, render: render
+  ensureControls: ensureControls, render: render,
+  laborCost: laborCost, settle: settle
 };
 
 function init() {

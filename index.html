@@ -3904,12 +3904,12 @@ function calcBOM() {
     const labor = calculateProgressiveSolarLabor(bomStateForLabor.pvKwp);
     const laborEl = document.getElementById('price-labor');
     const laborDesc = document.getElementById('desc-labor');
-    if (laborEl) laborEl.value = Number(labor.total.toFixed(2));
+    if (laborEl) laborEl.value = window.FDGCore ? FDGCore.laborCost(labor.total, bomStateForLabor.pvKwp) : Number(labor.total.toFixed(2));
     if (laborDesc) {
       laborDesc.value =
         'Progressive installation labor · ' +
         bomStateForLabor.pvKwp.toFixed(2) + ' kWp installed PV · effective ₱' +
-        Math.round(labor.effectiveRate).toLocaleString() + '/kWp';
+        ((parseFloat(laborEl && laborEl.value) || labor.total) / (bomStateForLabor.pvKwp || 1)).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2}) + '/kWp';
       laborDesc.title = labor.breakdown
         .map(x => x.label + ': ' + x.kw.toFixed(2) + ' kWp × ₱' + x.rate.toLocaleString() + ' = ₱' + x.amount.toLocaleString(undefined,{maximumFractionDigits:0}))
         .join('\n') + (labor.minimumApplied ? '\nMinimum labor applied: ₱30,000' : '');
@@ -3940,6 +3940,8 @@ function calcBOM() {
 }
 
 function calcGrandTotal() {
+  // WS2: under the "computed" rule, settle the labour line so the final never ends in a round 0 / .00
+  if (window.FDGCore && FDGCore.settle && FDGCore.settle()) return;
   const blueprintOn = document.getElementById('add-blueprint')?.checked;
   const blueprintCost = blueprintOn ? (parseFloat(document.getElementById('sys-blueprint')?.value) || 0) : 0;
   const permitOn = document.getElementById('add-permit-service')?.checked;
@@ -9311,6 +9313,6 @@ async function clearAllSLDPhotos() {
 <script defer src="./resources/rooftop-designer.js?v=1.2.0" data-fdg-roof="designer"></script>
 <script defer src="./resources/quote-studio.js?v=1.1.1" data-fdg-quote="studio"></script>
 <script defer src="./resources/fdg-print-fit.js?v=1.0.0" data-fdg-print="fit"></script>
-<script defer src="./resources/fdg-core.js?v=1.0.0" data-fdg-core="core"></script>
+<script defer src="./resources/fdg-core.js?v=1.1.0" data-fdg-core="core"></script>
 <script defer src="./resources/fdg-release.js?v=1.0.0" data-fdg-release="release"></script>
 </body></html>
