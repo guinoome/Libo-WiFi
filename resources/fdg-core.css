@@ -1,0 +1,72 @@
+/* FDG Solar Visayas — Core UI v1.0.0 (workflow strip + commercial integrity panel). */
+.fdg-wf{margin:0 0 14px;padding:10px 12px;border:1px solid var(--r37-line,rgba(121,157,191,.2));border-radius:12px;background:var(--r37-panel,#0b2032);color:var(--r37-text,#f7fafc)}
+.fdg-wf-row{display:flex;align-items:stretch;gap:6px;overflow-x:auto;padding-bottom:2px}
+.fdg-wf-st{flex:1 1 0;min-width:118px;padding:7px 9px;border-radius:9px;border:1px solid var(--r37-line,rgba(121,157,191,.2));background:rgba(255,255,255,.02)}
+.fdg-wf-st b{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--r37-muted,#9bb0c4)}
+.fdg-wf-st span{display:block;font-size:12px;margin-top:2px;color:var(--r37-text,#f7fafc)}
+.fdg-wf-st.s-done{border-color:rgba(49,211,138,.45)}
+.fdg-wf-st.s-done b::before{content:'✓ ';color:var(--r37-green,#31d38a)}
+.fdg-wf-st.s-active{border-color:rgba(246,181,63,.55)}
+.fdg-wf-st.s-limited,.fdg-wf-st.s-warn{border-color:rgba(251,146,60,.75);background:rgba(251,146,60,.08)}
+.fdg-wf-st.s-limited b::before,.fdg-wf-st.s-warn b::before{content:'⚠ ';color:#fb923c}
+.fdg-wf-st.s-none{opacity:.7}
+.fdg-wf-arr{align-self:center;font-style:normal;color:var(--r37-dim,#627990)}
+.fdg-wf-state{margin-top:8px;font-size:12px;color:var(--r37-muted,#9bb0c4);display:flex;flex-wrap:wrap;gap:6px 14px}
+.fdg-wf-state b{color:var(--r37-gold,#f6b53f);text-transform:capitalize}
+.fdg-wf-warn{color:#fdba74}
+
+.fdg-integrity{margin:10px 0 14px;padding:12px;border-radius:12px;border:1px solid var(--r37-line2,rgba(121,157,191,.32));background:var(--r37-panel2,#0f2940);color:var(--r37-text,#f7fafc);font-size:12.5px}
+.fdg-integrity header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:8px}
+.fdg-in-t{font-weight:800;letter-spacing:.03em}
+.fdg-in-rule{font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(59,130,246,.18);color:#bfdbfe}
+.fdg-in-badge{margin-left:auto;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px}
+.fdg-in-badge.ok{background:rgba(49,211,138,.16);color:#86efac}
+.fdg-in-badge.warn{background:rgba(251,146,60,.16);color:#fdba74}
+.fdg-in-badge.hi{background:rgba(239,68,68,.18);color:#fca5a5}
+.fdg-in-calc{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.fdg-in-calc td{padding:4px 2px;border-bottom:1px dashed rgba(121,157,191,.18)}
+.fdg-in-calc td:last-child{text-align:right;font-family:ui-monospace,Consolas,monospace;white-space:nowrap}
+.fdg-in-calc tr.sub td{font-weight:700}
+.fdg-in-calc tr.adj td{color:var(--r37-muted,#9bb0c4)}
+.fdg-in-calc tr.zero td{color:var(--r37-dim,#627990)}
+.fdg-in-calc tr.tot td{font-weight:800;font-size:14px;color:var(--r37-gold,#f6b53f);border-bottom:0;padding-top:7px}
+.fdg-in-note{margin:8px 0 0;font-size:11px;line-height:1.45;color:var(--r37-muted,#9bb0c4)}
+.fdg-in-warn{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.fdg-in-warn li{padding:7px 9px;border-radius:8px;line-height:1.4;border-left:3px solid}
+.fdg-in-warn li b{margin-right:6px}
+.fdg-in-warn li.hi{background:rgba(239,68,68,.10);border-color:#ef4444}
+.fdg-in-warn li.warn{background:rgba(251,146,60,.10);border-color:#fb923c}
+.fdg-in-warn li.rev{background:rgba(59,130,246,.10);border-color:#3b82f6}
+.fdg-in-tog{margin-top:10px;background:none;border:1px solid var(--r37-line2,rgba(121,157,191,.32));color:var(--r37-text,#f7fafc);border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+.fdg-in-reg{margin-top:8px;overflow-x:auto}
+.fdg-in-reg table{width:100%;border-collapse:collapse;font-size:11.5px;min-width:620px}
+.fdg-in-reg th,.fdg-in-reg td{padding:4px 6px;border-bottom:1px solid rgba(121,157,191,.15);text-align:left;white-space:nowrap}
+.fdg-in-reg td:nth-child(n+4){text-align:right;font-variant-numeric:tabular-nums}
+.fdg-in-reg tr.excluded td,.fdg-in-reg tr.optional-off td{opacity:.5}
+.fdg-in-reg tr.dup td{color:#fca5a5}
+@media print{.fdg-wf,.fdg-integrity{display:none!important}}
+
+/* Release badge + About / Updates dialog (fdg-release.js) */
+.fdg-ver{display:block;margin-top:8px;padding:3px 8px;border-radius:99px;border:1px solid rgba(121,157,191,.32);background:transparent;color:inherit;font-size:10.5px;cursor:pointer;opacity:.85}
+.fdg-ver:hover{opacity:1;border-color:var(--r37-gold,#f6b53f)}
+.fdg-about-bg{position:fixed;inset:0;z-index:3000;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(2,8,16,.62)}
+.fdg-about-bg.open{display:flex}
+.fdg-about{width:min(520px,100%);max-height:88vh;overflow:auto;border-radius:14px;padding:14px 16px;background:var(--r37-panel2,#0f2940);color:var(--r37-text,#f7fafc);border:1px solid var(--r37-line2,rgba(121,157,191,.32));box-shadow:0 20px 60px rgba(0,0,0,.4);font-size:13px}
+.fdg-about header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.fdg-about header b{font-size:15px;color:var(--r37-gold,#f6b53f)}
+.fdg-about header button{background:none;border:0;color:inherit;font-size:16px;cursor:pointer}
+.fdg-about table{width:100%;border-collapse:collapse}
+.fdg-about td{padding:4px 2px;border-bottom:1px dashed rgba(121,157,191,.18)}
+.fdg-about td:first-child{color:var(--r37-muted,#9bb0c4);width:38%}
+.fdg-about h4{margin:12px 0 6px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--r37-muted,#9bb0c4)}
+.fdg-about ul{margin:0;padding-left:18px;line-height:1.45}
+.fdg-up-st{padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.04);margin-bottom:8px;font-weight:700}
+.fdg-up-st small{display:block;font-weight:400;color:var(--r37-muted,#9bb0c4);margin-top:2px}
+.fdg-up-st.st-staged{background:rgba(49,211,138,.12)}.fdg-up-st.st-error,.fdg-up-st.st-needs-apk{background:rgba(239,68,68,.12)}
+.fdg-up-bar{height:6px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden;margin:4px 0}
+.fdg-up-bar i{display:block;height:100%;background:var(--r37-gold,#f6b53f)}
+.fdg-up-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.fdg-up-btns button{padding:7px 12px;border-radius:9px;border:1px solid rgba(121,157,191,.32);background:transparent;color:inherit;cursor:pointer}
+.fdg-up-btns button.pri{background:var(--r37-gold,#f6b53f);color:#1a1205;border-color:transparent;font-weight:800}
+.fdg-up-btns button[disabled]{opacity:.5}
+.fdg-up-note{font-size:11px;color:var(--r37-muted,#9bb0c4);line-height:1.45;margin:10px 0 0}

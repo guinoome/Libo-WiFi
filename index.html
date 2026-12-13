@@ -931,6 +931,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
 <link rel="stylesheet" href="./resources/solar-design.css?v=2.0.0" data-fdg-design="solar">
 <link rel="stylesheet" href="./resources/rooftop-designer.css?v=1.2.0" data-fdg-roof="designer">
 <link rel="stylesheet" href="./resources/quote-studio.css?v=1.1.0" data-fdg-quote="studio">
+<link rel="stylesheet" href="./resources/fdg-core.css?v=1.0.0" data-fdg-core="core">
 </head>
 <body class="">
 
@@ -3181,7 +3182,14 @@ async function deleteDBItem(cat, idx) {
 // ================================================================
 // PRICING HELPERS
 // ================================================================
+function fdgPesoFmt(n) {
+  const v = Number(n) || 0;
+  return (v < 0 ? '-₱' : '₱') + Math.abs(v).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
 function applyCeiling(raw) {
+  // WS2: the rounding of component costs is an explicit pricing rule (resources/fdg-core.js).
+  if (window.FDGPricing && window.FDGCore) return FDGPricing.componentCost(raw, FDGCore.currentRule());
   if(raw === 0) return 0;
   let upper = (raw % 1000 === 0) ? raw + 1000 : Math.ceil(raw / 1000) * 1000;
   return upper + 500;
@@ -3912,17 +3920,20 @@ function calcBOM() {
   }
 
   bomTotal=0;
+  let bomC=0; // WS2: integer centavos — no binary-float drift in the subtotal
   ['panels','inverter','battery','acc','mount','electrical','labor'].forEach(t=>{
     const elQ=document.getElementById('qty-'+t);
     const elP=document.getElementById('price-'+t);
     if(elQ && elP) {
         const q=parseFloat(elQ.value)||0;
         const pr=parseFloat(elP.value)||0;
-        const ln=q*pr;
+        const lnC=window.FDGPricing ? FDGPricing.lineC(q,pr) : Math.round(q*pr*100);
+        bomC+=lnC;
+        const ln=lnC/100;
         document.getElementById('total-'+t).textContent='₱'+ln.toLocaleString(undefined,{minimumFractionDigits:2});
-        bomTotal+=ln;
     }
   });
+  bomTotal=bomC/100;
 
   document.getElementById('sys-subtotal').value='₱'+bomTotal.toLocaleString(undefined,{minimumFractionDigits:2});
   calcGrandTotal();
@@ -3936,9 +3947,13 @@ function calcGrandTotal() {
   const netMeteringOn = document.getElementById('add-net-metering')?.checked;
   const netMeteringCost = netMeteringOn ? (parseFloat(document.getElementById('sys-net-metering')?.value) || 0) : 0;
   rawGrandTotal=bomTotal+(parseFloat(document.getElementById('sys-mob').value)||0)+(parseFloat(document.getElementById('sys-delivery').value)||0)+blueprintCost+permitCost+netMeteringCost;
-  const anchor=rawGrandTotal===0?0:Math.ceil(rawGrandTotal/1000)*1000;
-  const disc=5000;
-  const baseFinal=anchor===0?0:anchor-disc;
+  // WS2: rounding, discount and VAT come from ONE pricing authority (FDGPricing, integer centavos,
+  // explicit rule). The REV 3.6.1 arithmetic below is only the fallback if that module is absent.
+  const fdgQ = (window.FDGCore && window.FDGPricing) ? FDGCore.computeQuote() : null;
+  if (fdgQ) rawGrandTotal = fdgQ.rawC/100;
+  const anchor = fdgQ ? fdgQ.anchorC/100 : (rawGrandTotal===0?0:Math.ceil(rawGrandTotal/1000)*1000);
+  const disc = fdgQ ? fdgQ.discountC/100 : 5000;
+  const baseFinal = fdgQ ? fdgQ.baseC/100 : (anchor===0?0:anchor-disc);
 
   // VAT treatment
   const vatMode = document.getElementById('vat-mode')?.value || 'ex';
@@ -3946,9 +3961,9 @@ function calcGrandTotal() {
   const bdRow = document.getElementById('vat-breakdown-row');
   const bdEl = document.getElementById('vat-breakdown');
   if (vatMode === 'in' && baseFinal > 0) {
-    const vat12 = baseFinal * 0.12;
-    const profFee = baseFinal * 0.10;
-    finalAmount = baseFinal + vat12 + profFee;
+    const vat12 = fdgQ ? fdgQ.vatC/100 : baseFinal * 0.12;
+    const profFee = fdgQ ? fdgQ.profFeeC/100 : baseFinal * 0.10;
+    finalAmount = fdgQ ? fdgQ.finalC/100 : baseFinal + vat12 + profFee;
     if (bdEl) {
       bdEl.innerHTML = `
         Base (VAT-Ex): <strong>₱${baseFinal.toLocaleString(undefined,{minimumFractionDigits:2})}</strong><br/>
@@ -3963,7 +3978,7 @@ function calcGrandTotal() {
   }
 
   document.getElementById('sys-anchor').value='₱'+anchor.toLocaleString(undefined,{minimumFractionDigits:2});
-  document.getElementById('sys-discount-val').value=`-₱${disc.toLocaleString()} (Waived)`;
+  document.getElementById('sys-discount-val').value=`-₱${disc.toLocaleString(undefined,{minimumFractionDigits:(disc%1?2:0),maximumFractionDigits:2})} (Waived)`;
   document.getElementById('sys-grandtotal').value='₱'+finalAmount.toLocaleString(undefined,{minimumFractionDigits:2});
   // Update VAT indicator + Final Investment color
   const indicator = document.getElementById('vat-mode-indicator');
@@ -3980,6 +3995,7 @@ function calcGrandTotal() {
   // Quotation financial outputs must always follow the CURRENT Interactive BOM,
   // never the original autosizer recommendation.
   if (typeof syncQuotationFinancialsFromBOM === 'function') syncQuotationFinancialsFromBOM();
+  if (fdgQ && window.FDGCore) FDGCore.onQuoteComputed(fdgQ);
 }
 
 // ================================================================
@@ -4344,7 +4360,7 @@ tr:nth-child(even) td { background:#f8fafc; }
 </body></html>`;
 
   w.document.open();
-  w.document.write(html);
+  w.document.write(window.FDGPrintFit ? FDGPrintFit.inject(html,'flow') : html);
   w.document.close();
   toast('✓ Job Order opened', 'success');
 }
@@ -4383,7 +4399,7 @@ async function generateDoc(type) {
   // Investment
   p('p-sys-anchor',         document.getElementById('sys-anchor')?.value       || '');
   p('p-sys-discount-label', document.getElementById('sys-discount-label')?.value || 'Engineering System Design');
-  p('p-sys-discount-val-print', '(₱5,000) Waived');
+  p('p-sys-discount-val-print', '(' + fdgPesoFmt(window.FDGQuoteCalc ? FDGQuoteCalc.discountC/100 : 5000) + ') Waived');
   p('p-sys-grandtotal',     document.getElementById('sys-grandtotal')?.value   || '');
 
   // Internal notes
@@ -4558,7 +4574,7 @@ async function openSLD() {
   const w = window.open('', '_blank', 'width=1100,height=1500');
   if (!w) { alert('Popup blocked — allow popups to view SLD'); return; }
   w.document.open();
-  w.document.write(html);
+  w.document.write(window.FDGPrintFit ? FDGPrintFit.inject(html,'flow') : html);
   w.document.close();
 }
 
@@ -6548,6 +6564,7 @@ function captureQuoteSnapshot() {
       clientMonthlyKwh: (typeof clientMonthlyKwh !== 'undefined') ? clientMonthlyKwh : 0
     };
   } catch(e){}
+  try { if (window.FDGCore) { snap.project = FDGCore.project(); snap.pricing = FDGCore.computeQuote(); } } catch(e){}
   return snap;
 }
 
@@ -6556,6 +6573,10 @@ function loadQuoteSnapshot(idx) {
   const q = history[idx];
   if (!q || !q.snapshot) { toast('This quote has no saved details to reopen (saved before snapshot feature).', 'warn'); return; }
   const snap = q.snapshot;
+  // WS2: snapshots saved before the explicit pricing rule existed were priced with REV 3.6.1
+  // rounding; default to it so a reopened quote reproduces its saved amount exactly.
+  { const pr = document.getElementById('pricing-rule'); if (pr) pr.value = 'legacy-rev361';
+    const da = document.getElementById('sys-discount-amt'); if (da) da.value = '5000'; }
   // Restore values
   Object.entries(snap.inputs || {}).forEach(([id,val]) => { const el = document.getElementById(id); if (el) el.value = val; });
   Object.entries(snap.checks || {}).forEach(([id,val]) => { const el = document.getElementById(id); if (el) el.checked = val; });
@@ -6804,7 +6825,7 @@ function clientContactFooterHTML(refNo, suffix = 'Engineering | Procurement | Co
       · <a href="${FDG_MESSENGER_URL}" target="_blank" style="color:inherit;text-decoration:none;">Messenger</a>
       · 0915 1983 899 · fmguinoo@gmail.com
     </div>
-    <div style="font-size:6.8pt;color:#94a3b8;margin-top:2pt;">© FDG Solar Visayas · ${escapeHtml(String(refNo || ''))} · ${suffix}</div>
+    <div style="font-size:6.8pt;color:#94a3b8;margin-top:2pt;">© FDG Solar Visayas · ${escapeHtml(String(refNo || ''))} · ${suffix}${typeof fdgAppStamp === 'function' ? fdgAppStamp() : ''}</div>
   `;
 }
 
@@ -6822,7 +6843,7 @@ async function generatePDFQuote() {
   psync('p-sys-grandtotal', document.getElementById('sys-grandtotal')?.value || '');
   psync('p-sys-anchor',     document.getElementById('sys-anchor')?.value     || '');
   psync('p-sys-discount-label', document.getElementById('sys-discount-label')?.value || 'Engineering System Design');
-  psync('p-sys-discount-val-print', '(₱5,000) Waived');
+  psync('p-sys-discount-val-print', '(' + fdgPesoFmt(window.FDGQuoteCalc ? FDGQuoteCalc.discountC/100 : 5000) + ') Waived');
 
   const cfg = readSLDConfig();
   const clientName = document.getElementById('cli-name')?.value || 'Valued Client';
@@ -6884,10 +6905,11 @@ async function generatePDFQuote() {
   // base and is itself VAT-exclusive. VAT-In adds 12% VAT + 10% Prof Fee on the whole base.
   const _anchorTxt = (document.getElementById('sys-anchor')?.value || '').replace(/[₱,\s]/g,'');
   const _anchorVal = parseFloat(_anchorTxt) || 0;
-  const _discVal = 5000;
-  const baseVatEx = _anchorVal > 0 ? (_anchorVal - _discVal) : (isVatIn ? grandTotal/1.22 : grandTotal);
-  const vat12 = baseVatEx * 0.12;
-  const profFee = baseVatEx * 0.10;
+  const _fq = window.FDGQuoteCalc || null; // WS2: same result calcGrandTotal() used — no second derivation
+  const _discVal = _fq ? _fq.discountC/100 : 5000;
+  const baseVatEx = _fq ? _fq.baseC/100 : (_anchorVal > 0 ? (_anchorVal - _discVal) : (isVatIn ? grandTotal/1.22 : grandTotal));
+  const vat12 = _fq ? _fq.vatC/100 : baseVatEx * 0.12;
+  const profFee = _fq ? _fq.profFeeC/100 : baseVatEx * 0.10;
   const blueprintIncluded = !!document.getElementById('add-blueprint')?.checked;
   const blueprintVal = blueprintIncluded ? (parseFloat(document.getElementById('sys-blueprint')?.value) || 0) : 0;
   const permitIncluded = !!document.getElementById('add-permit-service')?.checked;
@@ -7327,7 +7349,7 @@ async function generatePDFQuote() {
       <!-- ⭐ HERO: FINAL INVESTMENT (biggest number, top of page) -->
       <div class="hero-investment">
         <div class="hero-inv-label">⭐ TOTAL INVESTMENT (${vatLabelShort})</div>
-        <div class="hero-inv-val">₱${grandTotal.toLocaleString()}</div>
+        <div class="hero-inv-val">${fdgPesoFmt(grandTotal)}</div>
         <div class="hero-inv-sub">${sysSize.toFixed(2)} kWp PV · ${inverterCapacityKw.toFixed(2)} kW inverter · ${escapeHtml(sysType)} · Turnkey EPC Solution · 80% downpayment, balance after commissioning</div>
         ${vatNoteHTML}
       </div>
@@ -7351,7 +7373,7 @@ async function generatePDFQuote() {
         <div class="savings-box-label">⭐ Estimated Monthly ${showKwhOnly ? 'Generation Offset' : 'Savings'}</div>
         <div class="savings-box-val">${showKwhOnly ? estimatedMonthlyOffsetKwh.toFixed(0) + ' kWh' : '₱' + estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})}</div>
         <div class="${showKwhOnly ? 'savings-box-sub' : 'savings-box-sub-hero'}">${showKwhOnly ? 'Energy offset against your monthly consumption · enter ₱/kWh in Eng. Calc for peso payback' : '✨ Turn your monthly electric bill into savings.'}</div>
-        ${showKwhOnly ? '' : `<div class="savings-box-formula">PAYBACK: ₱${grandTotal.toLocaleString()} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})}/mo = <strong>${paybackMonths} months (${paybackYears} years)</strong></div>`}
+        ${showKwhOnly ? '' : `<div class="savings-box-formula">PAYBACK: ${fdgPesoFmt(grandTotal)} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})}/mo = <strong>${paybackMonths} months (${paybackYears} years)</strong></div>`}
       </div>
 
       <div class="compute-block">
@@ -7359,10 +7381,10 @@ async function generatePDFQuote() {
       <table style="font-size:8pt;">
         <tr><td style="background:#f1f5f9;width:42%;">Subtotal (Equipment + Labor${(blueprintIncluded || permitIncluded || netMeteringIncluded) ? ' + Selected Add-ons' : ''})</td><td style="font-family:monospace;">${escapeHtml(subtotalDisplay) || '₱' + grandTotal.toLocaleString()}</td></tr>
         ${discountDisplay ? `<tr><td style="background:#f1f5f9;">Engineering Design Discount</td><td style="font-family:monospace;color:#dc2626;">${escapeHtml(discountDisplay)}</td></tr>` : ''}
-        <tr><td style="background:#f1f5f9;">Base (VAT-Exclusive)</td><td style="font-family:monospace;">₱${baseVatEx.toLocaleString(undefined,{maximumFractionDigits:2})}</td></tr>
+        <tr><td style="background:#f1f5f9;">Base (VAT-Exclusive)</td><td style="font-family:monospace;">${fdgPesoFmt(baseVatEx)}</td></tr>
         <tr><td style="background:#f1f5f9;">+ 12% VAT</td><td style="font-family:monospace;${isVatIn ? '' : 'color:#dc2626;'}">${isVatIn ? '₱' + vat12.toLocaleString(undefined,{maximumFractionDigits:2}) : '<em>excluded</em>'}</td></tr>
         <tr><td style="background:#f1f5f9;">+ 10% Professional Fee</td><td style="font-family:monospace;${isVatIn ? '' : 'color:#dc2626;'}">${isVatIn ? '₱' + profFee.toLocaleString(undefined,{maximumFractionDigits:2}) : '<em>Waived</em>'}</td></tr>
-        <tr><td style="background:#fef3c7;font-weight:800;">⭐ FINAL INVESTMENT (${isVatIn ? 'VAT Inclusive · Official Receipt' : 'VAT Exclusive · Acknowledgement Receipt'})</td><td style="font-family:monospace;font-weight:800;background:#fef3c7;">₱${grandTotal.toLocaleString()}</td></tr>
+        <tr><td style="background:#fef3c7;font-weight:800;">⭐ FINAL INVESTMENT (${isVatIn ? 'VAT Inclusive · Official Receipt' : 'VAT Exclusive · Acknowledgement Receipt'})</td><td style="font-family:monospace;font-weight:800;background:#fef3c7;">${fdgPesoFmt(grandTotal)}</td></tr>
         ${!isVatIn ? `<tr><td colspan="2" style="background:#fff;border:0;padding:5pt 0 2pt;font-size:7.5pt;color:#64748b;font-style:italic;line-height:1.4;">Note: This is a VAT-Exclusive figure with <strong>Acknowledgement Receipt + Warranty Form</strong>. The <strong>12% VAT</strong> and <strong>10% Professional Fee</strong> shown above are <strong>excluded</strong> from this total. ${blueprintIncluded ? 'The Blueprint (Sign &amp; Seal) price of <strong>₱' + blueprintVal.toLocaleString() + '</strong> is also VAT-Exclusive. ' : ''}Switch to VAT Inclusive for an Official Receipt (adds 22%).</td></tr>` : (blueprintIncluded ? `<tr><td colspan="2" style="background:#fff;border:0;padding:5pt 0 2pt;font-size:7.5pt;color:#64748b;font-style:italic;line-height:1.4;">Note: Blueprint (Sign &amp; Seal) input price of <strong>₱${blueprintVal.toLocaleString()}</strong> is entered VAT-Exclusive; the 12% VAT + 10% Professional Fee above are applied on the full base (blueprint included).</td></tr>` : '')}
         <tr><td style="background:#f1f5f9;">Estimated Solar Generation (Actual BOM PV)</td><td style="font-family:monospace;">${solarProjection.dailyGenerationKwh.toFixed(2)} kWh/day · ${monthlyKwh.toFixed(0)} kWh/month <em style="color:#94a3b8;">(${sysSize.toFixed(2)} kWp × ${PEAK_SUN}h × ${(SYS_LOSS*100).toFixed(0)}%)</em></td></tr>
         ${showKwhOnly
@@ -7373,11 +7395,11 @@ async function generatePDFQuote() {
             ? `<tr><td style="background:#f1f5f9;">Monthly Consumption (from amperage)</td><td style="font-family:monospace;"><strong>${consumptionKwhPerMonth.toFixed(0)} kWh</strong></td></tr>
                <tr><td style="background:#f1f5f9;">Monthly Avg. Price <em style="color:#94a3b8;font-weight:400;">(${consumptionKwhPerMonth.toFixed(0)} kWh × ₱${rate.toFixed(2)}/kWh)</em></td><td style="font-family:monospace;"><strong>₱${consumptionPesosPerMonth.toLocaleString(undefined,{maximumFractionDigits:0})}</strong></td></tr>
                <tr><td style="background:#fef3c7;font-weight:700;">Estimated Monthly Solar Savings</td><td style="font-family:monospace;font-weight:700;background:#fef3c7;">₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})}</td></tr>
-               <tr><td style="background:#f1f5f9;">Payback (Months)</td><td style="font-family:monospace;">₱${grandTotal.toLocaleString()} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} = <strong>${paybackMonths} months</strong></td></tr>
+               <tr><td style="background:#f1f5f9;">Payback (Months)</td><td style="font-family:monospace;">${fdgPesoFmt(grandTotal)} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} = <strong>${paybackMonths} months</strong></td></tr>
                <tr><td style="background:#f1f5f9;">Payback (Years)</td><td style="font-family:monospace;">${paybackMonths} ÷ 12 = <strong>${paybackYears} years</strong></td></tr>`
             : `<tr><td style="background:#f1f5f9;">Current Monthly Bill</td><td style="font-family:monospace;"><strong>₱${monthlyBillPesos.toLocaleString(undefined,{maximumFractionDigits:0})}</strong> ${monthlyBillPesos > 0 ? '' : '<em style="color:#94a3b8;">(no bill entered — using rate × generation)</em>'}</td></tr>
                <tr><td style="background:#fef3c7;font-weight:700;">Estimated Monthly Solar Savings</td><td style="font-family:monospace;font-weight:700;background:#fef3c7;">₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})}</td></tr>
-               <tr><td style="background:#f1f5f9;">Payback (Months)</td><td style="font-family:monospace;">₱${grandTotal.toLocaleString()} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} = <strong>${paybackMonths} months</strong></td></tr>
+               <tr><td style="background:#f1f5f9;">Payback (Months)</td><td style="font-family:monospace;">${fdgPesoFmt(grandTotal)} ÷ ₱${estimatedMonthlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} = <strong>${paybackMonths} months</strong></td></tr>
                <tr><td style="background:#f1f5f9;">Payback (Years)</td><td style="font-family:monospace;">${paybackMonths} ÷ 12 = <strong>${paybackYears} years</strong></td></tr>`)
         }
       </table>
@@ -7445,7 +7467,7 @@ async function generatePDFQuote() {
       </table>
       <div class="info-block" style="background:#fef3c7;border-left-color:#f59e0b;">
         <strong style="color:#92400e;">Investment recovered in Year ${paybackYears}</strong><br/>
-        <span style="font-size:8pt;color:#64748b;font-family:monospace;">Formula: ₱${grandTotal.toLocaleString()} ÷ ₱${solarProjection.yearlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} (estimated yearly usable solar savings) = <strong>${paybackYears} years</strong></span><br/>
+        <span style="font-size:8pt;color:#64748b;font-family:monospace;">Formula: ${fdgPesoFmt(grandTotal)} ÷ ₱${solarProjection.yearlySavings.toLocaleString(undefined,{maximumFractionDigits:0})} (estimated yearly usable solar savings) = <strong>${paybackYears} years</strong></span><br/>
         <span style="font-size:8pt;color:#64748b;">Every year after = pure profit.</span>
       </div>
 
@@ -7599,16 +7621,16 @@ async function generatePDFQuote() {
           <tr><td style="font-weight:700;">Turnover &amp; Acceptance</td><td>Formal handover document with system schematics &amp; commissioning report</td></tr>
           <tr><td style="font-weight:700;">Free Support</td><td>FDG Solar Visayas assists with warranty matters at no charge for the first 5 years. This excludes drafting RMA <em>(Return Merchandise Authorization)</em> correspondence, packing/shipping coordination, and re-installation labor (these may incur material/courier costs).</td></tr>
           ${blueprintOn
-            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ Blueprint Sign &amp; Seal</td><td><strong style="color:#059669;">INCLUDED</strong> · 5 copies of blueprint with engineer's sign &amp; seal (₱${(parseFloat(document.getElementById('sys-blueprint')?.value)||25000).toLocaleString()})</td></tr>`
-            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ Blueprint Sign &amp; Seal</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · 5 copies of blueprint with engineer's sign &amp; seal available as separate add-on (₱${(parseFloat(document.getElementById('sys-blueprint')?.value)||25000).toLocaleString()})</td></tr>`
+            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ Blueprint Sign &amp; Seal</td><td><strong style="color:#059669;">INCLUDED</strong> · 5 copies of blueprint with engineer's sign &amp; seal (${fdgPesoFmt(parseFloat(document.getElementById('sys-blueprint')?.value)||25000)})</td></tr>`
+            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ Blueprint Sign &amp; Seal</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · 5 copies of blueprint with engineer's sign &amp; seal available as separate add-on (${fdgPesoFmt(parseFloat(document.getElementById('sys-blueprint')?.value)||25000)})</td></tr>`
           }
           ${permitOn
-            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ HOA &amp; Local Permit Application / Processing</td><td><strong style="color:#059669;">INCLUDED</strong> · FDG document preparation, submission and coordination service (₱${(parseFloat(document.getElementById('sys-permit-service')?.value)||50000).toLocaleString()})</td></tr>`
-            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ HOA &amp; Local Permit Application / Processing</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · Available as a separate application/processing service (₱${(parseFloat(document.getElementById('sys-permit-service')?.value)||50000).toLocaleString()})</td></tr>`
+            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ HOA &amp; Local Permit Application / Processing</td><td><strong style="color:#059669;">INCLUDED</strong> · FDG document preparation, submission and coordination service (${fdgPesoFmt(parseFloat(document.getElementById('sys-permit-service')?.value)||50000)})</td></tr>`
+            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ HOA &amp; Local Permit Application / Processing</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · Available as a separate application/processing service (${fdgPesoFmt(parseFloat(document.getElementById('sys-permit-service')?.value)||50000)})</td></tr>`
           }
           ${netMeteringOn
-            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ Net Metering Application &amp; Processing</td><td><strong style="color:#059669;">INCLUDED</strong> · FDG preparation, submission and Distribution Utility coordination service (₱${(parseFloat(document.getElementById('sys-net-metering')?.value)||75000).toLocaleString()})</td></tr>`
-            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ Net Metering Application &amp; Processing</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · Available as a separate application/processing service (₱${(parseFloat(document.getElementById('sys-net-metering')?.value)||75000).toLocaleString()})</td></tr>`
+            ? `<tr style="background:#f0fdf4;"><td style="font-weight:700;color:#059669;">✓ Net Metering Application &amp; Processing</td><td><strong style="color:#059669;">INCLUDED</strong> · FDG preparation, submission and Distribution Utility coordination service (${fdgPesoFmt(parseFloat(document.getElementById('sys-net-metering')?.value)||75000)})</td></tr>`
+            : `<tr style="background:#fef2f2;"><td style="font-weight:700;color:#dc2626;">✗ Net Metering Application &amp; Processing</td><td><strong style="color:#dc2626;">NOT INCLUDED / OPTIONAL</strong> · Available as a separate application/processing service (${fdgPesoFmt(parseFloat(document.getElementById('sys-net-metering')?.value)||75000)})</td></tr>`
           }
           <tr><td colspan="2" style="background:#fff7ed;color:#9a3412;font-size:7.8pt;line-height:1.45;"><strong>Application Service Fee Scope:</strong> Quoted application service fees cover FDG document preparation, submission and coordination. HOA/LGU/DU assessment fees, permit charges, bonds, inspection fees, meter charges, notarization and other third-party charges, where applicable, are excluded unless expressly stated. Approval remains subject to the relevant HOA, LGU, Distribution Utility or authority.</td></tr>
         </tbody>
@@ -7688,7 +7710,7 @@ async function generatePDFQuote() {
 
   const w = window.open('', '_blank', 'width=900,height=1200');
   if (!w) { alert('Popup blocked — allow popups to view PDF Quote'); return; }
-  w.document.open(); w.document.write(html); w.document.close();
+  w.document.open(); w.document.write(window.FDGPrintFit ? FDGPrintFit.inject(html,'fit') : html); w.document.close();
 }
 
 // ===== TURNOVER & ACCEPTANCE FORM — A4 FORMAT MATCHING JO =====
@@ -7774,7 +7796,7 @@ async function generateMessengerCard() {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:30px 0;">
       <div style="background:rgba(0,0,0,0.35);border-left:6px solid #fbbf24;padding:20px 24px;border-radius:6px;">
         <div style="font-size:14px;letter-spacing:2px;color:#fbbf24;text-transform:uppercase;font-weight:700;">⭐ Total Investment</div>
-        <div style="font-size:46px;font-weight:900;margin-top:6px;line-height:1;">₱${grandTotal.toLocaleString()}</div>
+        <div style="font-size:46px;font-weight:900;margin-top:6px;line-height:1;">${fdgPesoFmt(grandTotal)}</div>
         <div style="font-size:13px;color:#cbd5e1;margin-top:4px;">${vatLabelLong} · Turnkey</div>
       </div>
       <div style="background:rgba(251,191,36,0.95);color:#0f172a;padding:20px 24px;border-radius:6px;">
@@ -8283,7 +8305,7 @@ h2.section {
 </body>
 </html>`;
   w.document.open();
-  w.document.write(html);
+  w.document.write(window.FDGPrintFit ? FDGPrintFit.inject(html,'fit') : html);
   w.document.close();
   toast('✓ Portfolio opened in new window', 'success');
 }
@@ -8818,7 +8840,7 @@ function removeAttach(kind, idx) {
 
   const w = window.open('', '_blank', 'width=900,height=1200');
   if (!w) { alert('Popup blocked — allow popups for Turnover form'); return; }
-  w.document.open(); w.document.write(html); w.document.close();
+  w.document.open(); w.document.write(window.FDGPrintFit ? FDGPrintFit.inject(html,'flow') : html); w.document.close();
 }
 
 // ===== PIPELINE / CRM =====
@@ -9284,8 +9306,11 @@ async function clearAllSLDPhotos() {
 </div>
 
 
-<script defer src="./resources/solar-design.js?v=2.0.0" data-fdg-design="solar"></script>
+<script defer src="./resources/solar-design.js?v=2.0.1" data-fdg-design="solar"></script>
 <script defer src="./resources/remaster-rev37.js?v=3.7.6" data-fdg-remaster="rev37"></script>
 <script defer src="./resources/rooftop-designer.js?v=1.2.0" data-fdg-roof="designer"></script>
-<script defer src="./resources/quote-studio.js?v=1.1.0" data-fdg-quote="studio"></script>
+<script defer src="./resources/quote-studio.js?v=1.1.1" data-fdg-quote="studio"></script>
+<script defer src="./resources/fdg-print-fit.js?v=1.0.0" data-fdg-print="fit"></script>
+<script defer src="./resources/fdg-core.js?v=1.0.0" data-fdg-core="core"></script>
+<script defer src="./resources/fdg-release.js?v=1.0.0" data-fdg-release="release"></script>
 </body></html>

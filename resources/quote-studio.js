@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   FDG Solar Visayas — Quote Studio  (presentation layer) v1.0.0
+   FDG Solar Visayas — Quote Studio  (presentation layer) v1.0.1
    Interactive cockpit on top of the Quotation Generator.
    • Reads the quotation DOM (BOM line totals, services, anchor,
      discount, VAT breakdown, final investment). Never recomputes
@@ -27,7 +27,7 @@ function byId(id){ return document.getElementById(id); }
 function tx(id){ var e=byId(id); return e ? (e.textContent||'').trim() : ''; }
 function iv(id){ var e=byId(id); return e && 'value' in e ? String(e.value==null?'':e.value).trim() : ''; }
 function num(s){ var m=String(s==null?'':s).replace(/,/g,'').match(/\d+(\.\d+)?/); return m ? parseFloat(m[0]) : 0; }
-function peso(n,d){ return '₱'+(n||0).toLocaleString('en-PH',{minimumFractionDigits:d||0,maximumFractionDigits:d||0}); }
+function peso(n,d){ if(d==null) d=Math.round(Math.abs(n||0)*100)%100 ? 2 : 0; /* never hide centavos (WS2) */ return '₱'+(n||0).toLocaleString('en-PH',{minimumFractionDigits:d,maximumFractionDigits:d}); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function pct(n){ return (n*100).toFixed(n>=0.1?0:1)+'%'; }
 

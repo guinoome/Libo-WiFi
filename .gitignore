@@ -1,0 +1,6 @@
+# Release signing keys never belong in the repo (public update key is android/update-public-key.pem)
+*signing*.pem
+*.jks
+*.keystore
+*.pass
+node_modules/

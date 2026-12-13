@@ -1,0 +1,18 @@
+{
+  "appName": "FDG Solar Visayas",
+  "appVersion": "3.8.0",
+  "buildNumber": "20261214-001",
+  "releaseDate": "2026-12-14",
+  "commitSha": null,
+  "dataSchemaVersion": 1,
+  "minimumSupportedVersion": "3.8.0",
+  "updateChannel": "stable",
+  "releaseNotes": [
+    "Exact, centavo-precise quotation totals with an explicit pricing rule (Exact or Legacy REV 3.6.1). Quotes saved earlier reopen with their original amounts.",
+    "Commercial integrity panel: unified item registry and warnings for possible duplicate or overlapping charges. Nothing is removed automatically.",
+    "Project workflow strip: calculator, design, rooftop, BOM and quotation state, with a warning when the BOM has more panels than the roof layout fits.",
+    "Save as PDF: Full Quote sheets no longer hide rows under the footer or cut them off.",
+    "One release identity shown in the app, the Android app and generated documents.",
+    "Android: signed over-the-air updates of the web app with integrity checks, staged activation and automatic rollback."
+  ]
+}

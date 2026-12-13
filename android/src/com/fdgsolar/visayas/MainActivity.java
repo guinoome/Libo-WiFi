@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -70,6 +71,12 @@ public class MainActivity extends Activity {
     static final int REQ_FILE = 41;
     static final int REQ_LOCATION = 42;
     static final int NAVY = 0xFF0B1F3A;
+    // Signed update manifest (WS5). The files it lists are pinned to a commit in its baseUrl.
+    static final String UPDATE_MANIFEST = "https://raw.githubusercontent.com/guinoome/Libo-WiFi/main/updates/stable/manifest.json";
+    static final long AUTO_CHECK_MS = 6L * 3600 * 1000;
+    static final long BOOT_WATCHDOG_MS = 25000;
+
+    UpdateEngine updates;
 
     FrameLayout root;
     WebView main;
@@ -113,10 +120,61 @@ public class MainActivity extends Activity {
         setContentView(root);
         applyInsets(root);
 
+        updates = createUpdateEngine();
+        if (updates != null) updates.startup();
+
         main = newWebView();
         root.addView(main, new FrameLayout.LayoutParams(-1, -1));
         if (state != null) main.restoreState(state);
         if (main.getUrl() == null) main.loadUrl(HOME);
+        armBootWatchdog();
+
+        // Background check: downloads and verifies only; a new version is activated on the next
+        // launch or when the user taps "Restart & update", never in the middle of their work.
+        if (updates != null && System.currentTimeMillis() - updates.lastCheck() > AUTO_CHECK_MS) checkUpdatesAsync();
+    }
+
+    UpdateEngine createUpdateEngine() {
+        try {
+            String build = "", ver = "";
+            try {
+                java.util.Map<String, Object> rel = MiniJson.obj(MiniJson.parse(new String(UpdateEngine.readAll(getAssets().open("www/release.json")), "UTF-8")));
+                build = MiniJson.str(rel, "buildNumber", "");
+                ver = MiniJson.str(rel, "appVersion", "");
+            } catch (Exception ignored) {}
+            java.security.PublicKey key = null;
+            try { key = UpdateEngine.loadPublicKey(new String(UpdateEngine.readAll(getAssets().open("update-public-key.pem")), "UTF-8")); } catch (Exception ignored) {}
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            @SuppressWarnings("deprecation") long code = pi.versionCode;
+            return new UpdateEngine(new File(getFilesDir(), "updates"), UPDATE_MANIFEST, "stable", key, build, ver, code, pi.versionName,
+                null, new UpdateEngine.BuiltIn() {
+                    @Override public InputStream open(String path) throws IOException { return getAssets().open("www/" + path); }
+                });
+        } catch (Exception e) {
+            return null;   // updates unavailable; the built-in app still runs
+        }
+    }
+
+    void checkUpdatesAsync() {
+        if (updates == null) return;
+        new Thread(new Runnable() { @Override public void run() { updates.check(); } }, "fdg-update").start();
+    }
+
+    // After an activation the page must report a healthy start (FDGAndroid.bootOk) in time.
+    void armBootWatchdog() {
+        if (updates == null || !updates.bootPending()) return;
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (updates.bootTimeout()) { toast("The new version did not start correctly. Returned to the previous version."); reloadApp(); }
+            }
+        }, BOOT_WATCHDOG_MS);
+    }
+
+    void reloadApp() {
+        for (View s : new ArrayList<>(sheets)) closeSheetOf((WebView) s.getTag());
+        main.clearCache(false);
+        main.loadUrl(HOME);
+        armBootWatchdog();
     }
 
     // Android 15 draws apps edge-to-edge; keep the page clear of the status and navigation bars.
@@ -176,7 +234,8 @@ public class MainActivity extends Activity {
             String path = u.getPath();
             if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
             try {
-                InputStream in = getAssets().open("www" + path);
+                File upd = updates != null ? updates.resolve(path) : null;
+                InputStream in = upd != null ? new java.io.FileInputStream(upd) : getAssets().open("www" + path);
                 String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
                 String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
                 Map<String, String> h = new HashMap<>();
@@ -476,6 +535,33 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean isApp() { return true; }
+
+        // ---- over-the-air updates (resources/fdg-release.js drives these) ----
+
+        @JavascriptInterface
+        public String updateStatus() { return updates == null ? "{\"state\":\"error\",\"message\":\"Updates unavailable\"}" : updates.statusJson(); }
+
+        @JavascriptInterface
+        public void checkUpdates() { if (owner == main) checkUpdatesAsync(); }
+
+        @JavascriptInterface
+        public void applyUpdate() {
+            if (owner != main || updates == null) return;
+            ui.post(new Runnable() { @Override public void run() { if (updates.applyNow()) reloadApp(); } });
+        }
+
+        @JavascriptInterface
+        public void rollbackUpdate() {
+            if (owner != main || updates == null) return;
+            ui.post(new Runnable() { @Override public void run() { if (updates.rollback()) reloadApp(); } });
+        }
+
+        @JavascriptInterface
+        public void bootOk() {
+            if (owner != main || updates == null) return;
+            String v = updates.bootOk();
+            if (v != null) MainActivity.this.toast("FDG Solar updated to v" + v);
+        }
     }
 
     // ---------- back button ----------

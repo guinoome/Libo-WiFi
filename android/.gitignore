@@ -4,3 +4,5 @@ dist/
 *.keystore
 *.pass
 *.idsig
+*signing*.pem
+*.key

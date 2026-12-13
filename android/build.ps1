@@ -40,13 +40,20 @@ function Run($exe) {
   if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($exe)) failed (exit $LASTEXITCODE)" }
 }
 
-# --- version from the web app's git history ----------------------------------
-$code = 1; $name = '1.0'
+# --- version: versionCode from git history (always increasing), versionName from ----
+# release.json, the single source of release identity (WS4).
+$code = 1; $name = '1.0'; $sha = $null
 try {
   $count = (git -C $web rev-list --count HEAD) 2>$null
-  $sha = (git -C $web rev-parse --short HEAD) 2>$null
-  if ($count) { $code = [int]$count; $name = "1.$count ($sha)" }
+  $sha = (git -C $web rev-parse HEAD) 2>$null
+  if ($count) { $code = [int]$count; $name = "1.$count ($($sha.Substring(0,7)))" }
 } catch {}
+$relFile = Join-Path $web 'release.json'
+$rel = $null
+if (Test-Path $relFile) {
+  $rel = Get-Content -Raw -Encoding UTF8 $relFile | ConvertFrom-Json
+  $name = "$($rel.appVersion) ($($rel.buildNumber))"
+}
 
 # --- staging -----------------------------------------------------------------
 $build = Join-Path $here 'build'
@@ -67,6 +74,18 @@ foreach ($r in $refs) {
     Write-Host "  bundled $r"
   } else { Write-Warning "linked file missing: $r" }
 }
+
+# release.json is fetched at runtime (About / updates), not linked: bundle it with the commit stamped.
+if ($rel) {
+  $dirty = (git -C $web status --porcelain) 2>$null
+  $rel.commitSha = if ($sha) { if ($dirty) { "$sha-dirty" } else { $sha } } else { $null }
+  [IO.File]::WriteAllText("$build\assets\www\release.json", ($rel | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+  Write-Host "  bundled release.json ($name, commit $($rel.commitSha))"
+}
+# Public half of the update-signing key: the app trusts only manifests signed by its private half.
+$pub = Join-Path $here 'update-public-key.pem'
+if (Test-Path $pub) { Copy-Item $pub "$build\assets\update-public-key.pem"; Write-Host "  bundled update-public-key.pem (over-the-air updates enabled)" }
+else { Write-Warning "android/update-public-key.pem missing: over-the-air updates disabled in this build" }
 
 # Overlay files shipped by the Android wrapper (mobile.css, mobile.js, etc.)
 $extras = Join-Path $here 'assets\www'

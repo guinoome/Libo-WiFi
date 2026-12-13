@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    FDG Solar Visayas — System Design View  (presentation only)
    Reads the core calculator DOM; writes only to #view-design.
-   v2.0.0 — Interactive features upgrade
+   v2.0.1 — canonical yield constants (WS1)
    ═══════════════════════════════════════════════════════════════ */
 ;(function () {
   'use strict';
@@ -43,9 +43,13 @@
     const phase     = txt('flowPhaseDisplay', '1-Phase · 230V');
     const archType  = txt('flowArchDisplay', 'Hybrid / On-Off Grid');
 
-    const monthSolar = (totalWp / 1000) * psh * 30 * 0.8;
+    // Canonical production constants (index.html getBOMSolarProjection): yield factor
+    // FDG_SYSTEM_YIELD_FACTOR and an average month of 365/12 days; savings are capped by
+    // the client's own consumption. (Was ×30 days × 0.8, uncapped — duplication register K-01.)
+    const yieldF     = (typeof FDG_SYSTEM_YIELD_FACTOR !== 'undefined') ? FDG_SYSTEM_YIELD_FACTOR : 0.81;
+    const monthSolar = (totalWp / 1000) * psh * yieldF * 365 / 12;
     const offsetPct  = monthKwh > 0 ? Math.min(100, (monthSolar / monthKwh) * 100) : 0;
-    const monthSaving = monthSolar * rate;
+    const monthSaving = (monthKwh > 0 ? Math.min(monthSolar, monthKwh) : monthSolar) * rate;
     const annualSaving = monthSaving * 12;
     const paybackYrs  = annualSaving > 0 ? estInv / annualSaving : 0;
     const co2Annual   = monthSolar * 12 * 0.7;
