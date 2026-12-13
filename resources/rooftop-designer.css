@@ -207,3 +207,10 @@ body.rd-presenting{overflow:hidden}
 /* v1.2 — roof detection from imagery */
 #view-roof.rd-busy .rd-canvas{cursor:progress !important}
 .rd-detect-btn{margin-top:0}
+
+/* ── v1.3 Google satellite (keyless embed) under the design canvas ── */
+.rd-gwrap{position:absolute;inset:0;display:none;overflow:hidden;pointer-events:none;background:#0a1626}
+.rd-gwrap.on{display:block}
+.rd-gframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;transform-origin:50% 50%;transition:opacity .25s ease;pointer-events:none}
+.rd-gframe.on{opacity:1}
+.rd-canvas.rd-over-google{background:transparent}

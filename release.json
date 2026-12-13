@@ -1,20 +1,19 @@
 {
   "appName": "FDG Solar Visayas",
-  "appVersion": "3.8.0",
-  "buildNumber": "20261214-003",
+  "appVersion": "3.9.0",
+  "buildNumber": "20261214-004",
   "releaseDate": "2026-12-14",
   "commitSha": null,
   "dataSchemaVersion": 1,
   "minimumSupportedVersion": "3.8.0",
   "updateChannel": "stable",
   "releaseNotes": [
-    "Quotation totals computed to the centavo with field-rate precision on mounting, electrical/BOS and labour, so a quote reads like a hands-on computation and never ends in a round 0 or .00 (Legacy REV 3.6.1 and Exact rules still available). Quotes saved earlier reopen with their original amounts.",
-    "Add-on services (blueprint sign & seal, permit, net metering) are switched on in one place only: the Add-on services card.",
-    "Version label shows the real app version (REV 3.8.0) on the sidebar and in every document footer, read from release.json.",
-    "Commercial integrity panel: unified item registry and warnings for possible duplicate or overlapping charges. Nothing is removed automatically.",
-    "Project workflow strip: calculator, design, rooftop, BOM and quotation state, with a warning when the BOM has more panels than the roof layout fits.",
-    "Save as PDF: Full Quote sheets no longer hide rows under the footer or cut them off.",
-    "One release identity shown in the app, the Android app and generated documents.",
-    "Android: signed over-the-air updates of the web app with integrity checks, staged activation and automatic rollback."
+    "Default solar module is now 600 W (was 550 W): sizing, Recommended Configuration, BOM and roof layout use it. Roof layout footprint 2382 × 1134 mm (72-cell 600 W class, e.g. LONGi Hi-MO 7 LR7-72HGD-600M); use a custom size for 78-cell 600 W modules (2465 × 1134 mm).",
+    "Interactive BOM: Wi-Fi monitoring dongle is the default accessory (1 per inverter). An accessory you pick yourself, and saved quotes you reopen, keep their own choice.",
+    "System Design follows the workflow: Recommended Configuration → Rooftop layout → Quotation BOM, with a status strip that flags any mismatch. It now reads the real engine and BOM values instead of placeholder numbers, and shows the real roof layout when one exists.",
+    "Hybrid systems show the grid as backup through the ATS (grid → inverter) in the System Design diagram. The calculator's Energy Flow now tracks battery state of charge and has Typical day / Cloudy spell / Brownout views, so grid backup appears when the battery reaches reserve.",
+    "Rooftop Designer: Google satellite works without an API key (Google's standard map embed under the design). Esri imagery gets an optional sharpen + contrast boost. Roof detection and exported images still use Esri.",
+    "Rooftop Designer: the panel layout keeps the quotation panel quantity in sync (switchable). Reopened quotes are not changed until the layout itself is edited.",
+    "SLD Photo Library: empty slots show built-in reference illustrations, clearly marked “REFERENCE ILLUSTRATION · replace with site photo”. Uploaded site photos always replace them; they can be switched off."
   ]
 }

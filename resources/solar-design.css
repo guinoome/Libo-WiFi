@@ -1016,3 +1016,44 @@
   #view-design .design-hero-title { font-size: 22px; }
   #view-design .design-hero-badge { position: static; margin-top: 12px; display: inline-flex; }
 }
+
+/* ── v3.9 workflow strip: Recommended → Roof layout → Quotation ── */
+#view-design .sd-workflow {
+  background: var(--card, #111a2b);
+  border: 1px solid rgba(33,199,232,0.18);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+}
+#view-design .sd-wf-steps { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+#view-design .sd-wf-step {
+  flex: 1 1 180px; display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 12px; border-radius: 10px; cursor: pointer;
+  background: rgba(255,255,255,0.02); border: 1px solid var(--border, #1e293b);
+  transition: border-color .2s, background .2s;
+}
+#view-design .sd-wf-step:hover, #view-design .sd-wf-step:focus-visible { border-color: rgba(33,199,232,.5); background: rgba(33,199,232,.05); outline: none; }
+#view-design .sd-wf-step.on { border-color: rgba(16,185,129,.35); }
+#view-design .sd-wf-num {
+  flex: 0 0 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 11px; font-weight: 800; background: rgba(148,163,184,.15); color: var(--text2, #94a3b8);
+}
+#view-design .sd-wf-step.on .sd-wf-num { background: rgba(16,185,129,.18); color: #10b981; }
+#view-design .sd-wf-lbl { font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--text3, #64748b); }
+#view-design .sd-wf-val { font-family: var(--mono, monospace); font-size: 14px; font-weight: 700; color: var(--text, #e2e8f0); margin-top: 2px; }
+#view-design .sd-wf-sub { font-size: 10px; color: var(--text2, #94a3b8); margin-top: 1px; }
+#view-design .sd-wf-arrow { align-self: center; color: var(--text3, #64748b); font-size: 16px; }
+#view-design .sd-wf-status { margin-top: 10px; font-size: 11px; padding: 7px 10px; border-radius: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#view-design .sd-wf-status.ok { background: rgba(16,185,129,.08); color: #6ee7b7; }
+#view-design .sd-wf-status.warn { background: rgba(245,158,11,.10); color: #fcd34d; }
+#view-design .sd-wf-status.info { background: rgba(33,199,232,.08); color: #7dd3fc; }
+#view-design .sd-wf-btn {
+  margin-left: auto; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(245,158,11,.5);
+  background: rgba(245,158,11,.12); color: #fbbf24; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+#view-design .sd-roof-mirror { margin: 4px 16px 0; height: 260px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border, #1e293b); cursor: pointer; }
+#view-design .sd-roof-mirror canvas { width: 100%; height: 100%; display: block; }
+@media (max-width: 768px) {
+  #view-design .sd-wf-arrow { display: none; }
+  #view-design .sd-roof-mirror { height: 200px; }
+}

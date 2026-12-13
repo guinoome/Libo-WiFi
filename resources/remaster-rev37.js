@@ -242,6 +242,7 @@
         '<g transform="translate(647,50)" stroke="#d3e0ec" stroke-width="2" fill="none">'+
           '<line x1="24" y1="0" x2="4" y2="100"/><line x1="24" y1="0" x2="44" y2="100"/><line x1="9" y1="72" x2="39" y2="72"/><line x1="13" y1="50" x2="35" y2="50"/><line x1="17" y1="28" x2="31" y2="28"/><line x1="4" y1="100" x2="44" y2="100"/><line x1="17" y1="28" x2="9" y2="50"/><line x1="31" y1="28" x2="39" y2="50"/>'+
         '</g>'+
+        '<g class="r37-grid-x" stroke="#ef4444" stroke-width="5" stroke-linecap="round"><line x1="652" y1="70" x2="690" y2="120"/><line x1="690" y1="70" x2="652" y2="120"/></g>'+
         '<text id="r37SvgGrid" class="r37-value" x="671" y="170" text-anchor="middle">—</text>'+
         '<text class="r37-label" x="671" y="185" text-anchor="middle">Grid / system mode</text>'+
       '</g>'+
@@ -270,7 +271,13 @@
         '</div>'+
       '</div>'+
       '<div class="fdg-r37-panel flow-panel">'+
-        '<div class="fdg-r37-panel-head"><div><div class="fdg-r37-panel-title"><i>⌘</i>Energy Flow (Typical Day)</div><div class="fdg-r37-panel-sub">Calculated system state + normalized load-profile visualization</div></div><span class="fdg-r37-source">Engine values</span></div>'+
+        '<div class="fdg-r37-panel-head"><div><div class="fdg-r37-panel-title"><i>⌘</i>Energy Flow (<span data-r37-scen-title>Typical Day</span>)</div><div class="fdg-r37-panel-sub">Calculated system state + normalized load-profile visualization</div></div><span class="fdg-r37-source">Engine values</span></div>'+
+        '<div class="fdg-r37-scen" role="group" aria-label="Day scenario">'+
+          '<button type="button" data-r37-scen="typical" aria-pressed="true">☀ Typical day</button>'+
+          '<button type="button" data-r37-scen="cloudy" aria-pressed="false" title="Second of two cloudy days (35 % of typical solar)">☁ Cloudy spell</button>'+
+          '<button type="button" data-r37-scen="outage" aria-pressed="false">⚡ Brownout</button>'+
+          '<span class="fdg-r37-scen-note" data-r37-scen-note></span>'+
+        '</div>'+
         '<div class="fdg-r37-flow-wrap">'+flowSvg()+
           '<div class="fdg-r37-node-card" hidden role="dialog" aria-live="polite"></div>'+
         '</div>'+
@@ -451,37 +458,73 @@
      06:00–18:00, night load over the rest, design-useful solar on a
      sine curve. Battery charging is capped at the engine's charge basis;
      anything beyond it is shown as headroom, never as export. */
-  var flow={panel:null,hour:12,playing:false,timer:null,iso:'',pinned:'',hover:'',alloc:null,model:[]};
+  var flow={panel:null,hour:12,playing:false,timer:null,iso:'',pinned:'',hover:'',alloc:null,model:[],scen:'typical'};
 
   function kwh(x){ return (x||0).toFixed(2)+' kWh'; }
   function hourLabel(h){ h=h%24; return (h%12||12)+':00 '+(h<12?'AM':'PM'); }
   function hourShort(h){ h=h%24; return (h%12||12)+(h<12?' AM':' PM'); }
 
+  // Day scenarios (presentation only — sizing is unchanged). Cloudy = 35 % of typical solar.
+  // Brownout = utility down: a hybrid keeps running from PV + battery (ATS isolates the grid);
+  // a grid-tied inverter shuts down (anti-islanding).
+  var SCEN={
+    typical:{solar:1,grid:true,title:'Typical Day'},
+    cloudy:{solar:0.35,grid:true,title:'Cloudy spell · 2nd day',days:2},
+    outage:{solar:1,grid:false,title:'Brownout · grid down'}
+  };
+  function bankUsable(alloc){
+    var bf=batteryFacts();
+    if(bf.gross>0) return Math.max(bf.delivered||0, bf.gross*0.8);
+    return alloc.usableBattery;
+  }
   function hourlyModel(alloc){
     var shapes=[],sum=0,h;
     for(h=0;h<24;h++){
       var s=(h>=6 && h<18) ? Math.max(0,Math.sin(Math.PI*((h-6)+.5)/12)) : 0;
       shapes.push(s); sum+=s;
     }
-    var chargeLeft=alloc.isGTI ? 0 : alloc.chargeBasis;
-    var rows=[];
-    for(h=0;h<24;h++){
-      var daylight=(h>=6 && h<18);
-      var solar=sum>0 ? alloc.usefulSolar*shapes[h]/sum : 0;
-      var load=(daylight ? alloc.dayLoad : alloc.nightLoad)/12;
-      var direct=Math.min(load,solar);
-      var surplus=solar-direct;
-      var charge=Math.min(surplus,chargeLeft);
-      chargeLeft-=charge;
-      var deficit=load-direct;
-      rows.push({
-        h:h,sun:shapes[h],solar:solar,load:load,direct:direct,charge:charge,
-        headroom:surplus-charge,
-        fromBattery:alloc.isGTI ? 0 : deficit,
-        fromGrid:alloc.isGTI ? deficit : 0
-      });
+    var arch=val('auto-sys-type','hybrid'), isOff=arch==='offgrid';
+    var cap=alloc.isGTI ? 0 : bankUsable(alloc);
+    // Battery state of charge. Charging keeps the original basis (solar surplus up to the daily
+    // charge basis), now also limited by the bank's usable capacity; discharging stops when the
+    // bank is empty — then a hybrid's grid backup takes over (ATS), an off-grid system leaves
+    // load unserved. The typical day is run to its steady state; a cloudy day or brownout is
+    // shown as the day after a typical day (it starts from the typical end-of-day charge).
+    function day(sc,soc){
+      var gridUp=sc.grid && !isOff, chargeLeft=alloc.isGTI ? 0 : alloc.chargeBasis, rows=[];
+      for(var h=0;h<24;h++){
+        var daylight=(h>=6 && h<18);
+        var solar=sum>0 ? alloc.usefulSolar*shapes[h]/sum*sc.solar : 0;
+        var load=(daylight ? alloc.dayLoad : alloc.nightLoad)/12;
+        var r={h:h,sun:shapes[h]*sc.solar,solar:solar,load:load,direct:0,charge:0,headroom:0,fromBattery:0,fromGrid:0,unserved:0,soc:0,gridUp:gridUp,inverterOff:false};
+        if(alloc.isGTI && !gridUp){
+          r.inverterOff=true; r.headroom=solar; r.unserved=load;   // anti-islanding: GTI off while the grid is down
+        } else {
+          var direct=Math.min(load,solar), surplus=solar-direct, deficit=load-direct;
+          var charge=alloc.isGTI ? 0 : Math.min(surplus,chargeLeft,Math.max(0,cap-soc));
+          chargeLeft-=charge; soc+=charge;
+          var fromBatt=alloc.isGTI ? 0 : Math.min(deficit,soc);
+          soc-=fromBatt;
+          var rem=deficit-fromBatt;
+          r.direct=direct; r.charge=charge; r.headroom=surplus-charge; r.fromBattery=fromBatt;
+          if(rem>0.0005){ if(gridUp) r.fromGrid=rem; else r.unserved=rem; }
+        }
+        r.soc=cap>0 ? soc/cap : 0;
+        rows.push(r);
+      }
+      return {rows:rows, end:soc};
     }
-    return rows;
+    var soc0=cap, run=null;
+    for(var pass=0;pass<20;pass++){
+      run=day(SCEN.typical,soc0);
+      if(Math.abs(run.end-soc0)<=Math.max(0.001,cap*0.0005)) break;
+      soc0=run.end;
+    }
+    var key=SCEN[flow.scen] ? flow.scen : 'typical';
+    if(key==='typical') return run.rows;
+    var d=day(SCEN[key],run.end);
+    for(var k=1;k<(SCEN[key].days||1);k++) d=day(SCEN[key],d.end);   // consecutive cloudy days
+    return d.rows;
   }
 
   function renderBars(){
@@ -505,12 +548,18 @@
         seg('headroom','solar',r.headroom)+
         seg('night','battery',r.fromBattery)+
         seg('grid','grid',r.fromGrid)+
+        seg('unserved','grid',r.unserved)+
       '</div>';
     }).join('');
   }
 
   function hourPhase(r){
     if(!r || (r.solar<=0 && r.load<=0)) return 'Waiting for engine values';
+    var hybrid=val('auto-sys-type','hybrid')==='hybrid';
+    if(r.inverterOff) return 'Grid down · grid-tied inverter off (anti-islanding)';
+    if(r.unserved>0.0005) return r.gridUp ? 'Battery empty · load not served' : 'Grid down · battery empty — load not served';
+    if(r.fromGrid>0.0005 && hybrid) return (r.solar>0.0005 ? 'Low sun · ' : '')+'Battery at reserve · grid backup via ATS';
+    if(!r.gridUp && hybrid && r.fromBattery>0.0005) return 'Grid down · battery backup carrying loads';
     if(r.solar<=0.0005){
       if(r.fromBattery>0) return 'Night · battery supplying loads';
       if(r.fromGrid>0) return 'Night · grid supplying loads';
@@ -574,8 +623,13 @@
     var empty=!(flow.alloc && flow.alloc.daily>0);
     stat('solar',empty?'—':kwh(r.solar));
     stat('load',empty?'—':kwh(r.load));
-    stat('battery',empty?'—':(flow.alloc.isGTI?'Not used':(r.charge>0.0005?'+'+kwh(r.charge)+' charging':(r.fromBattery>0.0005?'−'+kwh(r.fromBattery)+' supplying':'Idle'))));
-    stat('grid',empty?'—':(r.fromGrid>0.0005?kwh(r.fromGrid)+' drawn':(val('auto-sys-type','hybrid')==='offgrid'?'Not connected':'Standby')));
+    var archNow=val('auto-sys-type','hybrid'), socTxt=flow.alloc && !flow.alloc.isGTI ? ' · SOC '+Math.round((r.soc||0)*100)+'%' : '';
+    stat('battery',empty?'—':(flow.alloc.isGTI?'Not used':(r.charge>0.0005?'+'+kwh(r.charge)+' charging':(r.fromBattery>0.0005?'−'+kwh(r.fromBattery)+' supplying':(r.soc<0.01?'Empty':'Idle')))+socTxt));
+    stat('grid',empty?'—':(archNow==='offgrid'?(r.unserved>0.0005?kwh(r.unserved)+' unserved':'Not connected'):(!r.gridUp?'Outage · offline':(r.fromGrid>0.0005?kwh(r.fromGrid)+(archNow==='hybrid'?' backup':' drawn'):(archNow==='hybrid'?'Standby backup':'Standby')))));
+    svg.classList.toggle('is-grid-down',!r.gridUp && archNow!=='offgrid');
+    svg.classList.toggle('is-grid-backup',r.fromGrid>0.0005);
+    svg.classList.toggle('is-unserved',r.unserved>0.0005);
+    svg.classList.toggle('is-hybrid-standby',archNow==='hybrid' && r.gridUp && !(r.fromGrid>0.0005));
 
     var bars=panel.querySelectorAll('.fdg-r37-bar');
     Array.prototype.forEach.call(bars,function(b){
@@ -661,7 +715,8 @@
     else rows={title:'Grid / system mode',lines:[
       ['Architecture',architectureLabel()],
       ['Electrical',phaseLabel()],
-      ['Grid role',arch==='offgrid'?'Not connected':(arch==='gridtie'?'Supplies night load':'Standby backup')],
+      ['Grid role',arch==='offgrid'?'Not connected':(arch==='gridtie'?'Supplies night load':'Standby backup via ATS (battery at reserve / cloudy days)')],
+      ['Scenario',(SCEN[flow.scen]||SCEN.typical).title],
       ['Drawn at '+at,kwh(r.fromGrid)]]};
     return rows;
   }
@@ -718,12 +773,39 @@
     if(r.headroom>0.0005) lines.push(['Solar headroom (unassigned)',r.headroom,'headroom']);
     if(r.fromBattery>0.0005) lines.push(['Battery supplies',r.fromBattery,'battery']);
     if(r.fromGrid>0.0005) lines.push(['Grid supplies',r.fromGrid,'grid']);
+    if(r.unserved>0.0005) lines.push(['Not served',r.unserved,'unserved']);
+    if(flow.alloc && !flow.alloc.isGTI) lines.push(['Battery state of charge',null,'soc',Math.round((r.soc||0)*100)+'%']);
     tip.innerHTML='<strong>'+hourLabel(r.h)+' – '+hourLabel(r.h+1)+'</strong>'+
-      lines.map(function(l){ return '<div class="fdg-r37-tip-row '+l[2]+'"><span>'+l[0]+'</span><b>'+kwh(l[1])+'</b></div>'; }).join('');
+      lines.map(function(l){ return '<div class="fdg-r37-tip-row '+l[2]+'"><span>'+l[0]+'</span><b>'+(l[3]!=null?l[3]:kwh(l[1]))+'</b></div>'; }).join('');
     tip.hidden=false;
     var center=bar.offsetLeft+bar.offsetWidth/2;
     var left=Math.max(0,Math.min(wrap.clientWidth-tip.offsetWidth,center-tip.offsetWidth/2));
     tip.style.left=left+'px';
+  }
+
+  function setScenario(key){
+    if(!SCEN[key]) return;
+    flow.scen=key;
+    var panel=flow.panel; if(!panel) return;
+    Array.prototype.forEach.call(panel.querySelectorAll('button[data-r37-scen]'),function(b){
+      b.setAttribute('aria-pressed',b.getAttribute('data-r37-scen')===key?'true':'false');
+    });
+    var t=panel.querySelector('[data-r37-scen-title]'); if(t) t.textContent=SCEN[key].title;
+    updateUI();
+    // jump to the most telling hour of the scenario
+    var pick=-1;
+    flow.model.forEach(function(r,i){ if(pick<0 && (r.fromGrid>0.0005 || r.unserved>0.0005)) pick=i; });
+    if(pick<0 && key==='outage') pick=20;
+    if(pick>=0) applyHour(pick);
+  }
+  function scenarioNote(){
+    var a=flow.alloc; if(!a) return '';
+    var arch=val('auto-sys-type','hybrid'), g=0,u=0;
+    flow.model.forEach(function(r){ g+=r.fromGrid; u+=r.unserved; });
+    if(arch==='gridtie') return flow.scen==='outage' ? 'Grid-tied inverter switches off during a brownout (anti-islanding) — no backup.' : (g>0.0005 ? 'Grid supplies '+kwh(g)+' today.' : '');
+    if(arch==='offgrid') return u>0.0005 ? kwh(u)+' of load not served today — no grid connection.' : 'Battery and PV carry all loads today.';
+    if(flow.scen==='outage') return u>0.0005 ? 'Grid down: '+kwh(u)+' not served after the battery empties.' : 'Grid down: PV + battery carry all loads — the ATS keeps the house running.';
+    return g>0.0005 ? 'Grid backup supplies '+kwh(g)+' today when the battery reaches reserve.' : 'Grid stays on standby backup all day — PV + battery cover the loads.';
   }
 
   function bindFlowInteractions(panel){
@@ -753,6 +835,8 @@
     panel.addEventListener('click',function(e){
       if(e.target.closest('[data-r37-card-close]')){ selectNode(flow.pinned); return; }
       if(e.target.closest('[data-r37-play]')){ setPlaying(!flow.playing); return; }
+      var scb=e.target.closest('button[data-r37-scen]');
+      if(scb){ setScenario(scb.getAttribute('data-r37-scen')); return; }
       var iso=e.target.closest('button[data-r37-iso]');
       if(iso){ setIso(iso.getAttribute('data-r37-iso')); return; }
       var bar=e.target.closest('.fdg-r37-bar');
@@ -1234,6 +1318,8 @@
     var alloc=solarAllocation();
     flow.alloc=alloc;
     flow.model=hourlyModel(alloc);
+    var noteEl=flow.panel && flow.panel.querySelector('[data-r37-scen-note]');
+    if(noteEl) noteEl.textContent=scenarioNote();
     setText('r37SvgSolar',alloc.usefulSolar>0 ? alloc.usefulSolar.toFixed(2)+' kWh' : '—');
     setText('r37SvgPV',pv || panels || '—');
     setText('r37SvgLoad',alloc.dayLoad>0 ? alloc.dayLoad.toFixed(2)+' kWh' : '—');

@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    FDG Solar Visayas — Rooftop Designer  (presentation layer) v1.0.0
-   • Satellite imagery (Esri World Imagery, or Google Static Maps with
-     the user's own key, or an uploaded drone/roof photo).
+   • Satellite imagery: Esri World Imagery (enhanced), Google satellite via
+     Google's standard keyless map embed (no API key), or an uploaded drone/roof photo.
    • Trace roof faces + obstructions, auto or manual panel layout,
      setbacks, pitch foreshortening, rack row spacing, shade check,
      client presentation (before/after, sun path, 3D tilt), PNG export.
@@ -15,10 +15,11 @@
 'use strict';
 if(window.FDGRoof) return;
 
-var STORE='fdg.roofDesigner.v1', PHOTO_STORE='fdg.roofDesigner.photo.v1', GKEY='fdg.roofDesigner.gkey';
+var STORE='fdg.roofDesigner.v1', PHOTO_STORE='fdg.roofDesigner.photo.v1';
 var EARTH=40075016.686, TILE=256, MAX_NATIVE=19, D=Math.PI/180;
 var ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
 var ATTR={esri:'Imagery © Esri, Maxar, Earthstar Geographics & GIS User Community',google:'Imagery © Google',photo:'Imagery: uploaded photo'};
+var GMAX=20;                       // deepest zoom Google's embed serves for Visayas cities
 var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var MONTH_MID=[17,47,75,105,135,162,198,228,258,288,318,344];
 var MONTH_21=[21,52,80,111,141,172,202,233,264,294,325,355];
@@ -44,31 +45,43 @@ function tariff(){
   var r=b==='bill' ? parseFloat(iv('flowRate')) : (b==='amps' ? parseFloat(iv('flowAmpsRate')) : NaN);
   return isFinite(r) && r>0 ? r : 0;
 }
+function gl(name){ try{ return (0,eval)('typeof '+name+'!=="undefined"?'+name+':undefined'); }catch(e){ return undefined; } }
 function engine(){
+  // Target = the sized panel count for the module in the quotation (the engine keeps recPanels
+  // in step with the BOM module); the Recommended Configuration is the fallback / initial basis.
   var m=tx('out-panels').match(/(\d+)\s*[×x]\s*(\d+)\s*W/i);
   var target=m ? parseInt(m[1],10) : 0, watt=m ? parseInt(m[2],10) : 0;
+  var bomW=typeof window.getBOMPanelW==='function' ? window.getBOMPanelW() : 0;
+  if(bomW) watt=bomW;
+  var rp=gl('recPanels'); if(rp>0) target=rp;   // engine's sized count for the BOM module (not the quotation qty)
   if(!watt){ var w=iv('sel-panels').match(/(\d{3})\s*W/i); if(w) watt=parseInt(w[1],10); }
   return {
-    target:target, watt:watt||550, kwp:num(tx('out-pkwp')), offset:num(tx('flowValSavings')),
+    target:target, watt:watt||(gl('FDG_DEFAULT_PANEL_W')||600), kwp:num(tx('out-pkwp')), offset:num(tx('flowValSavings')),
     rate:tariff(), cost:num(tx('out-investment')), quoteQty:parseInt(iv('qty-panels'),10)||0,
     client:iv('cli-name'), address:iv('cli-address'), grand:num(iv('sys-grandtotal'))
   };
 }
 
 /* ── module presets (plan footprint) ───────────────────────── */
+// Plan footprints of current module classes (manufacturer datasheets):
+//  · 72-cell 182 mm (≤ 590 W): 2278 × 1134 mm
+//  · 600 W class, 72-cell 210R (595–635 W): 2382 × 1134 × 30 mm — e.g. LONGi Hi-MO 7 LR7-72HGD-600M
+//    (the app's default module since v3.9). 78-cell 600 W modules (Jinko Tiger Neo JKM600N-78HL4)
+//    are 2465 × 1134 mm — pick "Custom" in the module card for those.
+//  · ≥ 640 W, 66-cell 210 mm: 2384 × 1303 mm
 var PRESETS=[
   {n:'up to 450 W · 1.90 × 1.13 m',L:1.903,W:1.134},
-  {n:'500–600 W · 2.28 × 1.13 m',L:2.279,W:1.134},
-  {n:'601–640 W · 2.38 × 1.13 m',L:2.382,W:1.134},
+  {n:'455–590 W · 2.28 × 1.13 m',L:2.278,W:1.134},
+  {n:'595–635 W · 2.38 × 1.13 m',L:2.382,W:1.134},
   {n:'640 W + · 2.38 × 1.30 m',L:2.384,W:1.303}
 ];
-function presetFor(w){ return w<=450 ? PRESETS[0] : (w<=600 ? PRESETS[1] : (w<640 ? PRESETS[2] : PRESETS[3])); }
+function presetFor(w){ return w<=450 ? PRESETS[0] : (w<595 ? PRESETS[1] : (w<640 ? PRESETS[2] : PRESETS[3])); }
 
 /* ── state ─────────────────────────────────────────────────── */
 function defaults(){
   return {v:1, site:null, src:'esri', view:{cx:0,cy:0,scale:4}, planes:[], obs:[], panels:[],
     spec:{custom:false,watt:0,L:0,W:0}, opt:{shade:true,minAccess:0.9,heat:false}, sun:{on:false,month:12,hour:9},
-    lastAuto:null, photo:null, gshot:null};
+    lastAuto:null, photo:null};
 }
 var S=defaults();
 function spec(){
@@ -538,7 +551,7 @@ function persist(){
         panels:S.panels.map(function(p){ return {id:p.id,pl:p.pl,x:p.x,y:p.y,a:p.a,du:p.du,dv:p.dv,o:p.o}; }),
         spec:S.spec, opt:S.opt, sun:S.sun, lastAuto:S.lastAuto,
         photo:S.photo ? {w:S.photo.w,h:S.photo.h,mpp:S.photo.mpp,x:S.photo.x,y:S.photo.y} : null,
-        gshot:S.gshot ? {lat:S.gshot.lat,lng:S.gshot.lng,z:S.gshot.z} : null}));
+        }));
     }catch(e){}
   },250);
 }
@@ -551,7 +564,6 @@ function load(){
       Object.keys(d).forEach(function(k){ if(o[k]!==undefined && o[k]!==null) S[k]=o[k]; });
       S.sun.on=false;
       if(o.photo){ var src=localStorage.getItem(PHOTO_STORE); if(src){ S.photo=o.photo; S.photo.src=src; loadPhotoImage(); } else { S.photo=null; if(S.src==='photo') S.src='esri'; } }
-      if(o.gshot) S.gshot=o.gshot;
     }
   }catch(e){ S=defaults(); }
 }
@@ -570,6 +582,24 @@ function redo(){ if(!fut.length) return toast('Nothing to redo'); hist.push(snap
 function changed(opts){
   validatePanels(); persist(); req(); updateSide();
   listeners.forEach(function(fn){ try{ fn(); }catch(e){} });
+  if(isActive() && S.opt.syncQuote!==false) autoQuoteSoon();
+}
+/* Layout → quotation sync: while the designer is open and "Keep quotation in sync" is on, a
+   valid layout (no panel in a setback or overlapping) writes its panel count to the BOM
+   panel quantity. Reopened quotes are never touched until the layout itself is edited.     */
+var aqT=null;
+function autoQuoteSoon(){ clearTimeout(aqT); aqT=setTimeout(autoQuote,450); }
+function autoQuote(){
+  if(!isActive() || S.opt.syncQuote===false) return;
+  var n=S.panels.length, q=byId('qty-panels'); if(!n || !q) return;
+  var o=outcome(); if(o.bad) return;
+  if((parseInt(q.value,10)||0)===n) return;
+  q.value=String(n);
+  q.dispatchEvent(new Event('input',{bubbles:true}));
+  q.dispatchEvent(new Event('change',{bubbles:true}));
+  updateFit();
+  listeners.forEach(function(fn){ try{ fn(); }catch(e){} });
+  toast('Quotation synced: '+n+' panels.');
 }
 
 /* ── imagery ───────────────────────────────────────────────── */
@@ -586,7 +616,32 @@ function getTile(z,x,y){
   }
   return t;
 }
+/* Display enhancement for Esri tiles: a one-off unsharp mask + mild contrast/saturation per
+   tile, cached on the tile. Display only — roof detection (imageryOnly renders) reads the raw
+   tile pixels. A few tiles are processed per frame so panning stays smooth.                */
+var enhBudget=0;
+function enhanced(t){
+  if(t.cv) return t.cv;
+  if(S.opt.enhance===false || R.imageryOnly) return t;
+  if(enhBudget<=0){ req(); return t; }
+  enhBudget--;
+  try{
+    var cv=document.createElement('canvas'); cv.width=t.naturalWidth||TILE; cv.height=t.naturalHeight||TILE;
+    var x=cv.getContext('2d',{willReadFrequently:true}); x.drawImage(t,0,0);
+    var W=cv.width, H=cv.height, im=x.getImageData(0,0,W,H), d=im.data, src=new Uint8ClampedArray(d), a=0.55, con=1.07, sat=1.14;
+    for(var y=0;y<H;y++) for(var i=0;i<W;i++){
+      var o=(y*W+i)*4, up=((y>0?y-1:y)*W+i)*4, dn=((y<H-1?y+1:y)*W+i)*4, lf=(y*W+(i>0?i-1:i))*4, rt=(y*W+(i<W-1?i+1:i))*4, rgb=[0,0,0];
+      for(var k=0;k<3;k++){ var v=src[o+k]*(1+4*a)-a*(src[up+k]+src[dn+k]+src[lf+k]+src[rt+k]); rgb[k]=(v-128)*con+128; }
+      var l=0.299*rgb[0]+0.587*rgb[1]+0.114*rgb[2];
+      d[o]=l+(rgb[0]-l)*sat; d[o+1]=l+(rgb[1]-l)*sat; d[o+2]=l+(rgb[2]-l)*sat;
+    }
+    x.putImageData(im,0,0); t.cv=cv;
+  }catch(e){ t.cv=t; }
+  return t.cv;
+}
 function drawTiles(c){
+  enhBudget=8;
+  if(c.imageSmoothingQuality) c.imageSmoothingQuality='high';
   var z=clamp(Math.round(zoomOf(R.view.scale*Math.min(2,R.dpr||1))),3,MAX_NATIVE), k=kAt(z), o=worldPx(S.site.lat,S.site.lng,z), n=Math.pow(2,z);
   var a=toM(0,0), b=toM(R.W,R.H);
   var wx0=o[0]+a[0]*k, wy0=o[1]-a[1]*k, wx1=o[0]+b[0]*k, wy1=o[1]-b[1]*k, sz=TILE*R.view.scale/k;
@@ -597,7 +652,7 @@ function drawTiles(c){
       var sx=R.W/2+(((tx2*TILE)-o[0])/k-R.view.cx)*R.view.scale;
       var sy=R.H/2-(-((ty*TILE)-o[1])/k-R.view.cy)*R.view.scale;
       var t=getTile(z,xx,ty);
-      if(t.ok) c.drawImage(t,sx,sy,sz+0.6,sz+0.6);
+      if(t.ok) c.drawImage(enhanced(t),sx,sy,sz+0.6,sz+0.6);
       else { if(!t.bad) R.missing=(R.missing||0)+1; drawParent(c,z,xx,ty,sx,sy,sz); }
     }
   }
@@ -606,7 +661,7 @@ function drawParent(c,z,x,y,sx,sy,sz){
   for(var d=1;d<=5;d++){
     var pz=z-d; if(pz<1) return;
     var s=Math.pow(2,d), t=tiles.get(pz+'/'+Math.floor(x/s)+'/'+Math.floor(y/s));
-    if(t && t.ok){ var sub=TILE/s; c.drawImage(t,(x%s)*sub,(y%s)*sub,sub,sub,sx,sy,sz+0.6,sz+0.6); return; }
+    if(t && t.ok){ var sub=TILE/s; c.drawImage(enhanced(t),(x%s)*sub,(y%s)*sub,sub,sub,sx,sy,sz+0.6,sz+0.6); return; }
   }
 }
 function drawImagery(c){
@@ -617,36 +672,76 @@ function drawImagery(c){
   }
   if(!S.site) return;
   drawTiles(c);
-  if(S.src==='google' && S.gshot && S.gshot.img && S.gshot.ok){
-    var g=S.gshot, m=llToM(g.lat,g.lng), size=640/kAt(g.z), tl2=toS(m[0]-size/2,m[1]+size/2);
-    c.drawImage(g.img, tl2[0], tl2[1], size*R.view.scale, size*R.view.scale);
-  }
+  // Google mode: the main canvas is transparent over Google's embed (see syncGoogle); exports,
+  // thumbnails and roof detection keep drawing the Esri tiles underneath.
+
 }
 function loadPhotoImage(){
   if(!S.photo || !S.photo.src) return;
   var img=new Image(); img.onload=function(){ req(); listeners.forEach(function(fn){ try{ fn(); }catch(e){} }); }; img.src=S.photo.src; S.photo.img=img;
 }
-function captureGoogle(key){
-  if(!S.site){ toast('Locate the property first (step 1).'); return; }
-  if(!key){ toast('Enter your Google Maps Static API key.'); return; }
-  try{ sessionStorage.setItem(GKEY,key); }catch(e){}
-  var ll=mToLL(R0().view.cx,R0().view.cy), z=clamp(Math.round(zoomOf(S.view.scale)),16,21);
-  var url='https://maps.googleapis.com/maps/api/staticmap?center='+ll[0].toFixed(7)+','+ll[1].toFixed(7)+'&zoom='+z+'&size=640x640&scale=2&maptype=satellite&key='+encodeURIComponent(key);
-  S.gshot={lat:ll[0], lng:ll[1], z:z};
-  fetchGoogle(url,true);
-  S.src='google'; changed();
+/* ── Google satellite without an API key ───────────────────────
+   Google's standard map embed (the same keyless embed Google Maps' "Share → Embed a map"
+   produces) sits under a transparent design canvas. It is kept aligned by CSS-transforming
+   the embed between reloads and reloading it at the nearest whole zoom once the view settles.
+   Cross-origin: its pixels can't be read or exported, so roof detection and exported images
+   use Esri imagery. Google's own logo, attribution and labels stay visible.                 */
+var GE={wrap:null, fr:[], vis:-1, loaded:[null,null], timer:null, want:null, warned:false};
+function gActive(){ return S.src==='google' && !!S.site && !!GE.wrap; }
+function gUrl(lat,lng,z){ return 'https://maps.google.com/maps?ll='+lat.toFixed(7)+','+lng.toFixed(7)+'&z='+z+'&t=k&output=embed'; }
+function buildGoogleLayer(stage,canvas){
+  var w=document.createElement('div'); w.className='rd-gwrap'; w.setAttribute('aria-hidden','true');
+  for(var i=0;i<2;i++){
+    var f=document.createElement('iframe'); f.className='rd-gframe'; f.title='Google satellite imagery'; f.tabIndex=-1;
+    f.setAttribute('referrerpolicy','no-referrer-when-downgrade'); f.setAttribute('loading','eager');
+    (function(ix,fr){ fr.addEventListener('load',function(){ if(!GE.loaded[ix] || !GE.loaded[ix].pending) return;
+      setTimeout(function(){ var L=GE.loaded[ix]; if(!L || !L.pending) return; L.pending=false; showGFrame(ix); },650); }); })(i,f);
+    w.appendChild(f); GE.fr.push(f);
+  }
+  stage.insertBefore(w,canvas); GE.wrap=w;
 }
-function fetchGoogle(url,cors){
-  var img=new Image(); if(cors) img.crossOrigin='anonymous';
-  img.onload=function(){ if(S.gshot){ S.gshot.img=img; S.gshot.ok=true; S.gshot.tainted=!cors; } req(); toast('Google image captured for this view.'); };
-  img.onerror=function(){ if(cors) fetchGoogle(url,false); else toast('Google image failed — check the key and that Static Maps API is enabled.'); };
-  img.src=url;
+function showGFrame(ix){
+  GE.vis=ix; GE.fr.forEach(function(f,i){ f.classList.toggle('on',i===ix); }); req();
 }
-function restoreGoogle(){
-  var key=''; try{ key=sessionStorage.getItem(GKEY)||''; }catch(e){}
-  if(!S.gshot || !key){ if(S.src==='google' && !key) S.src='esri'; return; }
-  var g=S.gshot;
-  fetchGoogle('https://maps.googleapis.com/maps/api/staticmap?center='+g.lat.toFixed(7)+','+g.lng.toFixed(7)+'&zoom='+g.z+'&size=640x640&scale=2&maptype=satellite&key='+encodeURIComponent(key),true);
+function loadGFrame(lat,lng,z,mx,my){
+  var ix=GE.vis===0 ? 1 : 0;
+  GE.loaded[ix]={lat:lat,lng:lng,z:z,mx:mx,my:my,pending:true};
+  GE.fr[ix].src=gUrl(lat,lng,z);
+  if(GE.vis<0){ GE.vis=-2; }
+}
+function placeGFrame(ix){
+  var L=GE.loaded[ix], f=GE.fr[ix]; if(!L || !f) return;
+  var f2=S.view.scale/kAt(L.z), dx=(L.mx-S.view.cx)*S.view.scale, dy=-(L.my-S.view.cy)*S.view.scale;
+  // size the embed so that, once scaled about the stage centre, it still covers the whole stage
+  var w=Math.ceil(MAIN.W/Math.min(1,f2))+4, h=Math.ceil(MAIN.H/Math.min(1,f2))+4;
+  f.style.width=w+'px'; f.style.height=h+'px'; f.style.right='auto'; f.style.bottom='auto';
+  f.style.left=((MAIN.W-w)/2).toFixed(1)+'px'; f.style.top=((MAIN.H-h)/2).toFixed(1)+'px';
+  f.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px) scale('+f2.toFixed(4)+')';
+}
+function syncGoogle(){
+  if(!GE.wrap) return;
+  var on=gActive() && isActive();
+  GE.wrap.classList.toggle('on',on);
+  if(MAIN.cv) MAIN.cv.classList.toggle('rd-over-google',on);
+  if(!on){ clearTimeout(GE.timer); return; }
+  if(navigator.onLine===false && !GE.warned){ GE.warned=true; toast('Offline — Google imagery needs internet. Switch to Satellite (Esri) or a drone photo.'); }
+  var z=clamp(Math.round(zoomOf(S.view.scale)),15,GMAX), ll=mToLL(S.view.cx,S.view.cy);
+  GE.fr.forEach(function(f,i){ placeGFrame(i); });
+  var cur=GE.vis>=0 ? GE.loaded[GE.vis] : null, need=!cur;
+  if(cur){
+    var dx=Math.abs((cur.mx-S.view.cx)*S.view.scale), dy=Math.abs((cur.my-S.view.cy)*S.view.scale);
+    need=(cur.z!==z) || dx>MAIN.W*0.12 || dy>MAIN.H*0.12;
+  }
+  var key=z+'|'+ll[0].toFixed(6)+'|'+ll[1].toFixed(6);
+  if(need && GE.want!==key){
+    GE.want=key; clearTimeout(GE.timer);
+    GE.timer=setTimeout(function(){ var c2=mToLL(S.view.cx,S.view.cy), z2=clamp(Math.round(zoomOf(S.view.scale)),15,GMAX); loadGFrame(c2[0],c2[1],z2,S.view.cx,S.view.cy); GE.want=null; }, cur ? 420 : 0);
+  }
+}
+function openInGoogleMaps(){
+  if(!S.site) return;
+  var ll=mToLL(S.view.cx,S.view.cy), z=clamp(Math.round(zoomOf(S.view.scale)),15,21);
+  window.open('https://www.google.com/maps/@'+ll[0].toFixed(7)+','+ll[1].toFixed(7)+','+z+'z/data=!3m1!1e3','_blank','noopener');
 }
 function handlePhoto(file){
   if(!file || !/^image\//.test(file.type)){ toast('Choose an image file (JPG or PNG).'); return; }
@@ -721,7 +816,7 @@ function patchReady(cx,cy,sizeM,ppm,timeout){
 }
 function pToM(P,i,j){ return [P.cx+(i+0.5-P.W/2)/P.ppm, P.cy-(j+0.5-P.H/2)/P.ppm]; }
 function mToP(P,x,y){ return [Math.floor((x-P.cx)*P.ppm+P.W/2), Math.floor(-(y-P.cy)*P.ppm+P.H/2)]; }
-function nativePpm(){ return (S.src==='photo' && S.photo) ? 1/S.photo.mpp : kAt(S.src==='google' && S.gshot && S.gshot.ok ? S.gshot.z+1 : MAX_NATIVE); }
+function nativePpm(){ return (S.src==='photo' && S.photo) ? 1/S.photo.mpp : kAt(MAX_NATIVE); }
 
 /* region growing from a seed: roof material shares colour (chroma) even
    where slopes differ in brightness, so chroma is held tight and
@@ -1038,7 +1133,7 @@ async function readShape(pl){
 
 /* ── rendering ─────────────────────────────────────────────── */
 var R=null, MAIN={cv:null,ctx:null,W:0,H:0,dpr:1}, mirrors=[];
-function R0(){ return {ctx:MAIN.ctx, W:MAIN.W, H:MAIN.H, dpr:MAIN.dpr, view:S.view, clean:false}; }
+function R0(){ return {ctx:MAIN.ctx, W:MAIN.W, H:MAIN.H, dpr:MAIN.dpr, view:S.view, clean:false, main:true}; }
 function toS(x,y){ return [R.W/2+(x-R.view.cx)*R.view.scale, R.H/2-(y-R.view.cy)*R.view.scale]; }
 function toM(sx,sy){ return [R.view.cx+(sx-R.W/2)/R.view.scale, R.view.cy-(sy-R.H/2)/R.view.scale]; }
 function path(c,pts,close){ c.beginPath(); pts.forEach(function(p,i){ if(i) c.lineTo(p[0],p[1]); else c.moveTo(p[0],p[1]); }); if(close) c.closePath(); }
@@ -1068,9 +1163,10 @@ function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x
 function render(r){
   var prev=R; R=r; r._boxes=[]; var c=r.ctx;
   c.save(); c.setTransform(r.dpr,0,0,r.dpr,0,0);
-  c.fillStyle='#0a1626'; c.fillRect(0,0,r.W,r.H);
+  var overG=r.main && gActive();
+  if(overG) c.clearRect(0,0,r.W,r.H); else { c.fillStyle='#0a1626'; c.fillRect(0,0,r.W,r.H); }
   if(!S.site && !(S.src==='photo' && S.photo)) drawGridBg(c);
-  if(!r.noImagery) drawImagery(c);
+  if(!r.noImagery && !overG) drawImagery(c);
   if(r.imageryOnly){ c.restore(); R=prev; return; }
   if(r.swipe!=null){ c.save(); c.beginPath(); c.rect(r.swipe,0,r.W-r.swipe,r.H); c.clip(); }
   if(!(peek && !r.clean)) drawDesign(c);
@@ -1265,14 +1361,16 @@ function drawChrome(c){
   c.strokeStyle='#fff'; c.lineWidth=2; c.beginPath(); c.moveTo(sx,sy-6); c.lineTo(sx,sy); c.lineTo(sx+px,sy); c.lineTo(sx+px,sy-6); c.stroke();
   c.font='600 10px "DM Sans",sans-serif'; c.textAlign='left'; c.fillStyle='#fff'; c.fillText((lenM>=1000?(lenM/1000)+' km':lenM+' m'), sx+px+7, sy-3);
   // attribution
-  var src=S.src==='photo' && S.photo ? 'photo' : (S.site ? (S.src==='google' && S.gshot && S.gshot.ok ? 'google' : 'esri') : '');
-  if(src){ var t=ATTR[src]+(src==='google'?' · '+ATTR.esri:''); c.font='500 9px "DM Sans",sans-serif'; var tw=c.measureText(t).width;
+  var src=S.src==='photo' && S.photo ? 'photo' : (S.site ? 'esri' : '');
+  if(R.main && gActive()) src='';      // Google's embed shows its own logo and attribution
+  if(src){ var t=ATTR[src]; c.font='500 9px "DM Sans",sans-serif'; var tw=c.measureText(t).width;
     c.fillStyle='rgba(6,16,29,.72)'; c.fillRect(R.W-tw-12,R.H-16,tw+12,16); c.fillStyle='rgba(255,255,255,.82)'; c.textAlign='right'; c.textBaseline='middle'; c.fillText(t,R.W-6,R.H-8); }
 }
 
 var rafPending=false;
 function req(){ if(rafPending) return; rafPending=true; requestAnimationFrame(function(){ rafPending=false; frame(); }); }
 function frame(){
+  syncGoogle();
   if(MAIN.cv && isActive()) render(R0());
   mirrors.forEach(function(m){ if(m.canvas.isConnected) drawMirror(m); });
   if(present.open) drawPresent();
@@ -1668,6 +1766,7 @@ function build(){
   UI.list=view.querySelector('.rd-list'); UI.editor=view.querySelector('.rd-editor'); UI.module=view.querySelector('.rd-module'); UI.fit=view.querySelector('.rd-fit');
   UI.empty=view.querySelector('.rd-empty');
   MAIN.cv=view.querySelector('.rd-canvas'); MAIN.ctx=MAIN.cv.getContext('2d');
+  buildGoogleLayer(UI.stage, MAIN.cv);
 
   var cv=MAIN.cv;
   cv.addEventListener('pointerdown',onDown); cv.addEventListener('pointermove',onMove); cv.addEventListener('pointerup',onUp); cv.addEventListener('pointercancel',function(e){ pointers.delete(e.pointerId); drag=null; pinch=null; });
@@ -1686,10 +1785,10 @@ function build(){
     else if(a==='auto') runAuto('target'); else if(a==='max') runAuto('max');
     else if(a==='clear'){ if(S.panels.length){ checkpoint(); S.panels=[]; S.lastAuto=null; changed(); } }
     else if(a==='present') openPresent(); else if(a==='png') exportPNG();
-    else if(a==='new'){ if(confirm('Start a new rooftop design? The current roof, obstructions and panels are cleared (Undo can bring them back).')){ checkpoint(); var keep=S.src; S.planes=[]; S.obs=[]; S.panels=[]; S.lastAuto=null; S.site=null; S.photo=null; S.gshot=null; S.src=keep==='photo'?'esri':keep; savePhoto(); sel=null; draft=null; changed(); UI.q.focus(); } }
+    else if(a==='new'){ if(confirm('Start a new rooftop design? The current roof, obstructions and panels are cleared (Undo can bring them back).')){ checkpoint(); var keep=S.src; S.planes=[]; S.obs=[]; S.panels=[]; S.lastAuto=null; S.site=null; S.photo=null; S.src=keep==='photo'?'esri':keep; savePhoto(); sel=null; draft=null; changed(); UI.q.focus(); } }
     else if(a==='use-quote') useInQuote();
     else if(a==='calibrate'){ var inp=UI.srcpane.querySelector('.rd-known'); calibrate(parseFloat(inp && inp.value)); }
-    else if(a==='gcapture'){ var key=UI.srcpane.querySelector('.rd-gkey'); captureGoogle(key && key.value.trim()); }
+    else if(a==='gmaps'){ openInGoogleMaps(); }
     else if(a==='photo-pick'){ var fi=UI.srcpane.querySelector('.rd-file'); if(fi) fi.click(); }
     else if(a==='del-sel') deleteSel();
     else if(a==='peek'){ peek=!peek; b.classList.toggle('on',peek); req(); }
@@ -1737,11 +1836,12 @@ function buildSrcPane(){
   if(!UI.srcpane) return;
   UI.root.querySelectorAll('[data-src]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-src')===S.src); });
   var h='';
-  if(S.src==='esri') h='<p class="rd-fine">Esri World Imagery — free, no key. Sharp to about 30 cm per pixel in most Visayas cities; zooming further enlarges the same image.</p>';
-  else if(S.src==='google'){ var key=''; try{ key=sessionStorage.getItem(GKEY)||''; }catch(e){}
-    h='<div class="rd-field"><label>Google Maps Static API key</label><input type="password" class="rd-gkey" placeholder="AIza…" value="'+esc(key)+'" autocomplete="off"></div>'+
-      '<button type="button" class="rd-btn" data-rd="gcapture">Capture Google image of this view</button>'+
-      '<p class="rd-fine">Uses your own key and Google’s terms. The key stays in this browser tab only and is never saved with the design. Esri imagery stays underneath for context.</p>'; }
+  if(S.src==='esri') h='<p class="rd-fine">Esri World Imagery — free, no key. Sharp to about 30 cm per pixel in most Visayas cities; zooming further enlarges the same image. For a closer, sharper roof try <b>Google</b>.</p>'+
+    '<label class="rd-check"><input type="checkbox" class="rd-enh"'+(S.opt.enhance===false?'':' checked')+'><span>Enhance roof detail (sharpen + contrast, display only)</span></label>';
+  else if(S.src==='google'){
+    h='<p class="rd-fine"><b>Google satellite — no API key needed.</b> Google’s standard map embed is shown under your design and follows pan and zoom (sharpest up to zoom '+GMAX+'). Needs internet. Street labels can’t be switched off in Google’s free embed.</p>'+
+      '<p class="rd-fine">Roof detection and exported images use Esri imagery, because Google’s embed can’t be read or exported.</p>'+
+      '<button type="button" class="rd-btn ghost" data-rd="gmaps">Open this spot in Google Maps ↗</button>'; }
   else { var p=S.photo;
     h='<input type="file" accept="image/*" class="rd-file" hidden><button type="button" class="rd-btn" data-rd="photo-pick">'+(p?'Replace photo':'Upload drone / roof photo')+'</button>'+
       (p?'<div class="rd-field"><label>Calibrate scale — measure a known length with <kbd>M</kbd>, then enter it</label><div class="rd-row tight"><input type="number" class="rd-known" min="0.1" step="0.01" placeholder="e.g. 8.50"><span class="rd-unit">m</span><button type="button" class="rd-btn" data-rd="calibrate">Calibrate</button></div>'+
@@ -1750,6 +1850,7 @@ function buildSrcPane(){
   }
   UI.srcpane.innerHTML=h;
   var fi=UI.srcpane.querySelector('.rd-file'); if(fi) fi.addEventListener('change',function(){ handlePhoto(fi.files && fi.files[0]); });
+  var en=UI.srcpane.querySelector('.rd-enh'); if(en) en.addEventListener('change',function(){ S.opt.enhance=en.checked; persist(); req(); });
 }
 
 var editorKey='', moduleKey='';
@@ -1875,11 +1976,15 @@ function updateFit(){
   else if(t && o.n>t){ st=o.n+' panels placed — '+(o.n-t)+' more than the sized system ('+t+').'; cls='ok'; }
   else { st=o.n+' panels · '+fmt(o.kwp,2)+' kWp'; }
   var q='';
+  var syncOn=S.opt.syncQuote!==false;
   if(o.n && E.quoteQty!==o.n) q='<button type="button" class="rd-btn ghost" data-rd="use-quote">Use '+o.n+' panels in the quotation (now '+E.quoteQty+')</button>';
-  else if(o.n) q='<p class="rd-fine">✓ Quotation already uses '+o.n+' panels.</p>';
+  else if(o.n) q='<p class="rd-fine">✓ Quotation uses '+o.n+' panels — in sync with this layout.</p>';
+  q+='<label class="rd-check"><input type="checkbox" class="rd-syncq"'+(syncOn?' checked':'')+'><span>Keep quotation in sync with this layout</span></label>';
   UI.fit.innerHTML='<div class="rd-fitbar"><div style="width:'+pct.toFixed(1)+'%"></div></div>'+
     '<div class="rd-fitnums"><span>Placed <b>'+o.n+'</b>'+(t?' / '+t+' sized':'')+'</span><span>Capacity <b>'+cap+'</b></span></div>'+
     '<p class="rd-status '+cls+'">'+st+'</p>'+q;
+  var sq=UI.fit.querySelector('.rd-syncq');
+  if(sq) sq.addEventListener('change',function(){ S.opt.syncQuote=sq.checked; persist(); if(sq.checked) autoQuoteSoon(); });
 }
 function updateKpis(){
   if(!UI.root) return;
@@ -2092,7 +2197,7 @@ async function pdfSection(){
   var box=function(k,v,sub,accent){ return '<div style="background:'+(accent?'#fffbeb':'#f8fafc')+';border:1px solid '+(accent?'#fcd34d':'#e2e8f0')+';border-radius:5pt;padding:6pt 8pt;">'+
     '<div style="font-size:7pt;letter-spacing:.06em;text-transform:uppercase;color:#64748b;font-weight:700;">'+k+'</div><div style="font-size:13pt;font-weight:900;color:#0f172a;margin-top:1pt;">'+v+'</div>'+(sub?'<div style="font-size:7.5pt;color:#64748b;">'+sub+'</div>':'')+'</div>'; };
   var faces=S.planes.filter(function(pl){ return S.panels.some(function(p){ return p.pl===pl.id; }); }).length;
-  var src=S.src==='photo' && S.photo ? ATTR.photo : (S.src==='google' && S.gshot && S.gshot.ok ? ATTR.google+' · '+ATTR.esri : ATTR.esri);
+  var src=S.src==='photo' && S.photo ? ATTR.photo : ATTR.esri;
   return '<h2>Your Roof Layout</h2>'+
     '<p style="font-size:8.5pt;color:#64748b;margin-top:0;">'+o.n+' panels laid out on aerial imagery of '+esc(siteText(o.E)||'the property')+'. Rows follow each roof slope; edges, ridges and obstructions keep clear setbacks'+(shaders?', and year-round obstruction shading was checked on the sloped roof surface':'')+'.</p>'+
     (url ? '<div style="border:1px solid #e2e8f0;border-radius:6pt;overflow:hidden;"><img src="'+url+'" alt="Solar panel layout on the client roof" style="display:block;width:100%;height:auto;"></div>' : '')+
@@ -2141,7 +2246,6 @@ function init(){
   load();
   if(!build()) return;
   addNav();
-  restoreGoogle();
   validatePanels();
   var mo=new MutationObserver(function(){ if(isActive()) onShow(); });
   mo.observe(UI.root,{attributes:true,attributeFilter:['class']});

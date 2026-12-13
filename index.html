@@ -927,9 +927,9 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
 .pl-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 </style>
 
-<link rel="stylesheet" href="./resources/remaster-rev37.css?v=3.7.6" data-fdg-remaster="rev37">
-<link rel="stylesheet" href="./resources/solar-design.css?v=2.0.0" data-fdg-design="solar">
-<link rel="stylesheet" href="./resources/rooftop-designer.css?v=1.2.0" data-fdg-roof="designer">
+<link rel="stylesheet" href="./resources/remaster-rev37.css?v=3.9.2" data-fdg-remaster="rev37">
+<link rel="stylesheet" href="./resources/solar-design.css?v=2.1.0" data-fdg-design="solar">
+<link rel="stylesheet" href="./resources/rooftop-designer.css?v=1.3.0" data-fdg-roof="designer">
 <link rel="stylesheet" href="./resources/quote-studio.css?v=1.1.0" data-fdg-quote="studio">
 <link rel="stylesheet" href="./resources/fdg-core.css?v=1.0.0" data-fdg-core="core">
 </head>
@@ -958,7 +958,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
       <div class="logo-sun">☀️</div>
       <div class="logo-name">FDG Solar Visayas</div>
       <div class="logo-sub">Engineering | Procurement | Construction Pro Dashboard</div>
-      <div style="display:inline-block;background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#0f172a;padding:3px 10px;border-radius:4px;font-size:10px;font-weight:800;letter-spacing:1.5px;margin-top:6px;" data-fdg-rev>REV 3.8.0</div>
+      <div style="display:inline-block;background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#0f172a;padding:3px 10px;border-radius:4px;font-size:10px;font-weight:800;letter-spacing:1.5px;margin-top:6px;" data-fdg-rev>REV 3.9.0</div>
     </div>
     <div class="nav">
       <div class="nav-item active" onclick="switchView(&#39;view-calc&#39;, this)"><span class="nav-icon">🔢</span>Eng. Calculators</div>
@@ -1415,7 +1415,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
                 </div>
                 <div style="background:var(--card2);border:1px solid var(--border2);border-radius:6px;padding:9px 12px;">
                   <div style="font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--text3);margin-bottom:3px;">☀ PV Array</div>
-                  <div id="out-panels" style="font-size:12px;font-weight:700;color:var(--text);font-family:var(--mono);">22 × 550W panels</div>
+                  <div id="out-panels" style="font-size:12px;font-weight:700;color:var(--text);font-family:var(--mono);">20 × 600W panels</div>
                   <div id="out-pkwp" style="font-size:10px;color:var(--text2);margin-top:1px;">12.10 kWp total</div>
                 </div>
                 <div id="out-bat-box" style="background: var(--card2); border: 1px solid var(--border2); border-radius: 6px; padding: 9px 12px; opacity: 1;">
@@ -2676,6 +2676,11 @@ function populateBOMDropdowns() {
 // for proposal capacity and savings calculations after a manual override.
 // ================================================================
 const FDG_PEAK_SUN_HOURS = 4.5;
+// Default PV module class (v3.9): 600 W. Reference footprint 2382 × 1134 × 30 mm
+// (72-cell 210R n-type, e.g. LONGi Hi-MO 7 LR7-72HGD-600M: Voc 52.22 V, Isc 13.60 A).
+// 78-cell 600 W modules (e.g. Jinko Tiger Neo JKM600N-78HL4) measure 2465 × 1134 mm.
+const FDG_DEFAULT_PANEL_W = 600;
+const FDG_DEFAULT_PANEL_DIMS_MM = { L: 2382, W: 1134, T: 30 };
 const FDG_SYSTEM_YIELD_FACTOR = 0.81;
 const FDG_MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const FDG_MONTH_DAYS = [31,28,31,30,31,30,31,31,30,31,30,31];
@@ -2702,7 +2707,7 @@ function getBOMPanelW() {
   const item = getSelectedBOMOption('panels');
   const source = item?.name || document.getElementById('desc-panels')?.value || '';
   const m = source.match(/(\d+(?:\.\d+)?)\s*W/i);
-  return m ? parseFloat(m[1]) : 550;
+  return m ? parseFloat(m[1]) : FDG_DEFAULT_PANEL_W;
 }
 
 function getBOMInverterUnitKw() {
@@ -3418,8 +3423,8 @@ function syncToQuotation(silent) {
   const set = (id, v) => { const el=document.getElementById(id); if(el) el.textContent=v; };
   set('out-inverter', `${invQty > 1 ? invQty+'× ' : ''}${invSize}kW @ ${invVolts}V`);
   set('out-arch',     archLabel);
-  set('out-panels',   `${recPanels} × 550W panels`);
-  set('out-pkwp',     `${(recPanels*550/1000).toFixed(2)} kWp total`);
+  set('out-panels',   `${recPanels} × ${FDG_DEFAULT_PANEL_W}W panels`);
+  set('out-pkwp',     `${(recPanels*FDG_DEFAULT_PANEL_W/1000).toFixed(2)} kWp total`);
 
   const batBox = document.getElementById('out-bat-box');
   if(isGTI){
@@ -3484,7 +3489,7 @@ const DOD_MAX   = 0.90;   // hard tolerance — anything deeper rejected
 // Standard PH breaker sizes (A) for nextBreaker rounding
 const STD_BREAKERS = [10, 15, 20, 30, 40, 50, 60, 75, 100, 125, 150, 200, 225, 250, 300, 400, 500, 630, 800, 1000];
 function nextBreaker(a) { for (const b of STD_BREAKERS) if (b >= a) return b; return STD_BREAKERS[STD_BREAKERS.length-1]; }
-let autoInvPrice=0, autoBatPrice=0, autoPanelPrice=5300, autoPanelTier="Elite Series 550W PV Module";
+let autoInvPrice=0, autoBatPrice=0, autoPanelPrice=6300, autoPanelTier="Elite Series 600W PV Module";
 let autoInvVal="0|Custom Inverter", autoBatVal="0|Custom Battery";
 let engineWarnings = [];
 
@@ -3674,7 +3679,7 @@ function runAutoSizerSilent() {
 
   autoInvPrice = selInv.price; autoInvTier = selInv.client; autoInvVal = selInv.price+'|'+selInv.name;
   recSysKw = invQty * invSize;
-  recPanels = Math.ceil((recSysKw * 1000) / 550);
+  recPanels = Math.ceil((recSysKw * 1000) / FDG_DEFAULT_PANEL_W);
 
   if (isGridTieSelection) {
       batQty = 0; batSizeAh = 0; batNeedAh = 0; batEffDod = 0; autoBatPrice = 0; autoBatTier = 'No Storage System'; autoBatVal = '0|No Battery (Grid-Tied)';
@@ -3808,15 +3813,15 @@ function applyAutoSizerSilent() {
     }
   };
 
-  // Panels — find best W match in DB ≥ recommended W per panel (auto: 550W default)
-  let panelDBPrice = autoPanelPrice, panelDBName = '550W Mono PERC Panel', panelDBClient = autoPanelTier;
+  // Panels — default module class is FDG_DEFAULT_PANEL_W (600 W). Exact wattage match first,
+  // then the smallest module at or above it, then the first catalogue entry.
+  let panelDBPrice = autoPanelPrice, panelDBName = FDG_DEFAULT_PANEL_W + 'W Solar Panel', panelDBClient = autoPanelTier;
   if (hwDB.panels && hwDB.panels.length) {
-    // Pick first panel with W ≥ a baseline (use 550W as anchor)
-    const targetW = 550;
-    let pick = hwDB.panels.find(p => {
-      const m = p.name.match(/(\d+)W/i);
-      return m && parseInt(m[1]) >= targetW;
-    }) || hwDB.panels[0];
+    const targetW = FDG_DEFAULT_PANEL_W;
+    const wOf = p => { const m = (p.name || '').match(/(\d+)\s*W/i); return m ? parseInt(m[1]) : 0; };
+    let pick = hwDB.panels.find(p => wOf(p) === targetW)
+      || hwDB.panels.filter(p => wOf(p) >= targetW).sort((a, b) => wOf(a) - wOf(b))[0]
+      || hwDB.panels[0];
     panelDBPrice = pick.price;
     panelDBName = pick.name;
     panelDBClient = pick.client;
@@ -3841,7 +3846,9 @@ function applyAutoSizerSilent() {
   document.getElementById('desc-battery').value = isGTI ? 'No Battery (Grid-Tied)' : (autoBatVal.split('|')[1] || `${invVolts}V ${batSizeAh}Ah Battery`);
   document.getElementById('desc-battery').dataset.client = isGTI ? 'No Storage System' : autoBatTier;
 
-  // Accessory — set qty = inverter qty (1 set per inverter typical)
+  // Accessory — Wi-Fi monitoring dongle is the default (1 per inverter) unless the user
+  // picked an accessory themselves in the Interactive BOM.
+  applyDefaultAccessory();
   const accQtyEl = document.getElementById('qty-acc');
   if (accQtyEl) {
     const cur = parseInt(accQtyEl.value) || 0;
@@ -3854,6 +3861,26 @@ function applyAutoSizerSilent() {
 function runAutoSizer() {
   syncToQuotation(false);
 }
+
+// Default BOM accessory: Wi-Fi monitoring dongle (24/7 mobile monitoring), 1 per inverter.
+// Applies only while the accessory row is still on Custom / No Accessories and the user has
+// not chosen an accessory manually (sel-acc carries data-user-set once they change it).
+function applyDefaultAccessory() {
+  const sel = document.getElementById('sel-acc');
+  if (!sel || sel.dataset.userSet === '1') return;
+  const v = sel.value || '';
+  const isEmpty = v.startsWith('0|') || /no accessories/i.test(v);
+  if (!isEmpty) return;
+  const opt = Array.from(sel.options).find(o => /wi-?fi.*(dongle|monitor)/i.test(o.value));
+  if (!opt) return;
+  sel.value = opt.value;
+  const q = document.getElementById('qty-acc');
+  if (q) q.value = Math.max(1, invQty || 1);
+  updateItem('acc');
+}
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'sel-acc' && e.isTrusted) e.target.dataset.userSet = '1';
+}, true);
 
 // ================================================================
 // BOM CALCULATOR
@@ -4357,7 +4384,7 @@ tr:nth-child(even) td { background:#f8fafc; }
     </div>
   </div>
 
-  <div class="footer-line">© FDG Solar Visayas · ${escapeHtml(refNo)} · Issued ${today} · Internal Job Order · ${window.fdgRev ? fdgRev() : 'REV 3.8.0'}</div>
+  <div class="footer-line">© FDG Solar Visayas · ${escapeHtml(refNo)} · Issued ${today} · Internal Job Order · ${window.fdgRev ? fdgRev() : 'REV 3.9.0'}</div>
 </div>
 </body></html>`;
 
@@ -4507,8 +4534,9 @@ async function generateDoc(type) {
     const perStringBr = (batQtyV > 1) ? nextBreaker(perStringA * 1.25) : 0;
     // Busbar pair (positive + negative) needed for clean termination on parallel >2 (3+ strings)
     const needBusbar  = batQtyV > 2;
-    // DC PV array per string: assume 14A Isc (550W panel)
-    const dcA_pv    = 14;
+    // DC PV array per string: 600 W class module Isc 13.6–14.5 A → design on 14.5 A
+    // (×1.25 = 18.1 A → 20 A breaker, same breaker as the former 14 A / 550 W basis).
+    const dcA_pv    = 14.5;
     const dcPvBr    = nextBreaker(dcA_pv * 1.25);
     const phaseLbl  = sysPhaseVal === 3 ? '3P' : '2P';
     // MPPT distribution: ≤7 panels = 1 MPPT, >7 = 1 MPPT per 7 panels
@@ -5268,6 +5296,22 @@ function loadSLDPhotos() {
   try { return JSON.parse(localStorage.getItem(SLD_PHOTOS_KEY)) || {}; }
   catch(e) { return {}; }
 }
+// Built-in reference illustrations (resources/fdg-sld-library.js) fill any slot without an
+// uploaded site photo. They are never written to storage and can be switched off.
+const SLD_BUILTIN_PREF_KEY = 'fdgSLDBuiltins_v1';
+function sldBuiltinsOn() { try { return localStorage.getItem(SLD_BUILTIN_PREF_KEY) !== '0'; } catch (e) { return true; } }
+function setSLDBuiltins(on) { try { localStorage.setItem(SLD_BUILTIN_PREF_KEY, on ? '1' : '0'); } catch (e) {} renderSLDPhotoSlots(); }
+function loadSLDPhotosWithDefaults() {
+  const photos = loadSLDPhotos();
+  const lib = (sldBuiltinsOn() && window.FDG_SLD_BUILTIN) || {};
+  const out = {};
+  SLD_PHOTO_SLOTS.forEach(slot => {
+    const p = photos[slot.id];
+    if (p && p.src) out[slot.id] = p;
+    else if (lib[slot.id]) out[slot.id] = { src: lib[slot.id], tag: 'Reference illustration', builtin: true };
+  });
+  return out;
+}
 function saveSLDPhotos(obj) {
   try { localStorage.setItem(SLD_PHOTOS_KEY, JSON.stringify(obj)); } catch(e) {
     toast('Storage full — JSON photos take space. Use smaller images.', 'error');
@@ -5289,7 +5333,7 @@ const SLD_PHOTO_SLOTS = [
 function buildSLDPage(c) {
   // Photo-composite SLD: pulls user's uploaded equipment photos from localStorage,
   // arranges them with numbered callouts + connection diagram overlay.
-  const photos = loadSLDPhotos();
+  const photos = loadSLDPhotosWithDefaults();
   const hasAnyPhoto = Object.values(photos).some(p => p && p.src);
 
   // === HEADER ===
@@ -6582,6 +6626,10 @@ function loadQuoteSnapshot(idx) {
   // Restore values
   Object.entries(snap.inputs || {}).forEach(([id,val]) => { const el = document.getElementById(id); if (el) el.value = val; });
   Object.entries(snap.checks || {}).forEach(([id,val]) => { const el = document.getElementById(id); if (el) el.checked = val; });
+  // A saved explicit accessory choice (incl. "No Accessories") is the user's: the Wi-Fi dongle
+  // default must not replace it on a later re-size.
+  { const sa = (snap.inputs || {})['sel-acc']; const el = document.getElementById('sel-acc');
+    if (el && sa && !/^0\|Custom/i.test(sa)) el.dataset.userSet = '1'; }
   // Restore globals
   if (typeof snap.bomTotal !== 'undefined') { try { bomTotal = snap.bomTotal; } catch(e){} }
   if (typeof snap.rawGrandTotal !== 'undefined') { try { rawGrandTotal = snap.rawGrandTotal; } catch(e){} }
@@ -8300,7 +8348,7 @@ h2.section {
       </div>
 
       <div class="pg-footer">
-        © ${new Date().getFullYear()} FDG Solar Visayas · ${escapeHtml(name)} · Issued ${today} · ${window.fdgRev ? fdgRev() : 'REV 3.8.0'}
+        © ${new Date().getFullYear()} FDG Solar Visayas · ${escapeHtml(name)} · Issued ${today} · ${window.fdgRev ? fdgRev() : 'REV 3.9.0'}
       </div>
     </div>
   </div>
@@ -8698,7 +8746,7 @@ async function openTurnoverForm() {
         <input type="file" id="serial-input-2" multiple accept="image/*" onchange="handleAttach(event,'serial')" style="display:none;"/>
       </div>
 
-      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix A · ' + (window.fdgRev ? fdgRev() : 'REV 3.8.0'))}</div>
+      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix A · ' + (window.fdgRev ? fdgRev() : 'REV 3.9.0'))}</div>
     </div>
 
     <!-- ━━━ APPENDIX B: APP CREDENTIAL SCREENSHOTS ━━━ -->
@@ -8729,7 +8777,7 @@ async function openTurnoverForm() {
         <input type="file" id="app-input-2" multiple accept="image/*" onchange="handleAttach(event,'app')" style="display:none;"/>
       </div>
 
-      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix B · ' + (window.fdgRev ? fdgRev() : 'REV 3.8.0'))}</div>
+      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix B · ' + (window.fdgRev ? fdgRev() : 'REV 3.9.0'))}</div>
     </div>
 
     <!-- ━━━ APPENDIX C: COMMISSIONING TEST PHOTOS ━━━ -->
@@ -8771,7 +8819,7 @@ async function openTurnoverForm() {
         </ul>
       </div>
 
-      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix C · ' + (window.fdgRev ? fdgRev() : 'REV 3.8.0'))}</div>
+      <div class="footer-line">${clientContactFooterHTML(refNo, 'Appendix C · ' + (window.fdgRev ? fdgRev() : 'REV 3.9.0'))}</div>
     </div>
 
   </div>
@@ -9192,12 +9240,28 @@ function closeSLDPhotoLibrary() {
 }
 
 function renderSLDPhotoSlots() {
-  const photos = loadSLDPhotos();
+  const photos = loadSLDPhotosWithDefaults();
   const container = document.getElementById('sld-photo-slots');
   if (!container) return;
+  const tog = document.getElementById('sld-builtin-toggle');
+  if (tog) tog.checked = sldBuiltinsOn();
   let html = '';
   SLD_PHOTO_SLOTS.forEach(slot => {
     const p = photos[slot.id];
+    if (p && p.builtin) {
+      html += `
+      <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;">
+        <div style="font-weight:700;font-size:12px;color:var(--accent);margin-bottom:2px;">${slot.label}</div>
+        <div style="font-size:10px;color:var(--text3);margin-bottom:8px;">${slot.desc}</div>
+        <div style="position:relative;">
+          <img src="${p.src}" alt="${slot.label} reference illustration" style="width:100%;height:90px;object-fit:cover;border-radius:4px;border:1px dashed var(--border2);margin-bottom:6px;"/>
+          <span style="position:absolute;left:6px;top:6px;font-size:9px;font-weight:700;background:rgba(15,23,42,.85);color:#fbbf24;padding:2px 6px;border-radius:3px;">BUILT-IN REFERENCE</span>
+        </div>
+        <label class="btn btn-sm btn-amber" style="display:block;text-align:center;cursor:pointer;font-size:11px;" for="sld-photo-${slot.id}">📷 Upload site photo</label>
+        <input type="file" id="sld-photo-${slot.id}" accept="image/*" style="display:none;" onchange="handleSLDPhotoUpload('${slot.id}', event)"/>
+      </div>`;
+      return;
+    }
     const hasPhoto = p && p.src;
     html += `
       <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px;">
@@ -9245,7 +9309,7 @@ function updateSLDPhotoTag(slotId, tag) {
 }
 
 function removeSLDPhoto(slotId) {
-  if (!confirm('Remove this photo?')) return;
+  if (!confirm('Remove this photo? The built-in reference illustration takes its place.')) return;
   const photos = loadSLDPhotos();
   delete photos[slotId];
   saveSLDPhotos(photos);
@@ -9267,7 +9331,8 @@ async function clearAllSLDPhotos() {
 <div class="pl-modal-bg" id="sld-photo-modal" onclick="if(event.target===this)closeSLDPhotoLibrary()">
   <div class="pl-modal" style="max-width:760px;">
     <h3>📷 SLD Photo Library</h3>
-    <p style="font-size:11px;color:var(--text2);margin-bottom:14px;">Upload one photo per equipment category. Photos appear as numbered callouts in your SLD. Use JPG/PNG under 500KB each to avoid storage limits.</p>
+    <p style="font-size:11px;color:var(--text2);margin-bottom:8px;">Upload one photo per equipment category. Photos appear as numbered callouts in your SLD. Use JPG/PNG under 500KB each to avoid storage limits.</p>
+    <label style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2);margin-bottom:12px;cursor:pointer;"><input type="checkbox" id="sld-builtin-toggle" checked onchange="setSLDBuiltins(this.checked)"> Fill empty slots with built-in reference illustrations (labelled on the image; your site photos always take priority)</label>
     <div id="sld-photo-slots" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"></div>
     <div class="pl-modal-actions">
       <button class="btn btn-red" onclick="clearAllSLDPhotos()">🗑 Clear All</button>
@@ -9308,9 +9373,10 @@ async function clearAllSLDPhotos() {
 </div>
 
 
-<script defer src="./resources/solar-design.js?v=2.0.1" data-fdg-design="solar"></script>
-<script defer src="./resources/remaster-rev37.js?v=3.7.7" data-fdg-remaster="rev37"></script>
-<script defer src="./resources/rooftop-designer.js?v=1.2.0" data-fdg-roof="designer"></script>
+<script defer src="./resources/solar-design.js?v=2.1.0" data-fdg-design="solar"></script>
+<script defer src="./resources/remaster-rev37.js?v=3.9.2" data-fdg-remaster="rev37"></script>
+<script defer src="./resources/rooftop-designer.js?v=1.3.2" data-fdg-roof="designer"></script>
+<script defer src="./resources/fdg-sld-library.js?v=1.0.0" data-fdg-sld="library"></script>
 <script defer src="./resources/quote-studio.js?v=1.1.1" data-fdg-quote="studio"></script>
 <script defer src="./resources/fdg-print-fit.js?v=1.0.0" data-fdg-print="fit"></script>
 <script defer src="./resources/fdg-core.js?v=1.1.0" data-fdg-core="core"></script>

@@ -39,3 +39,10 @@ Inverter DB · PV ceilings/targets · battery sizing · labour schedule · savin
 - Tests run in headless Chrome 158 on Windows; WebView on old Android (7.0) not exercised.
 - Harness scripts live outside the repository (`scratchpad/pdfharness`); method documented in the PDF defect register.
 - Owner decisions open: see release handover §6.
+
+
+---
+
+## Addendum — REV 3.9.0 (2026-12-14)
+
+See [FDG-SOLAR-REV-3.9-WORKFLOW-SYNC-ADDENDUM.md](FDG-SOLAR-REV-3.9-WORKFLOW-SYNC-ADDENDUM.md) for the 600 W default, Wi-Fi dongle default, System Design workflow sync, hybrid grid backup, keyless Google imagery, layout to quotation sync and SLD reference illustrations, with test evidence and expected quotation deltas.

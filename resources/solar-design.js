@@ -19,29 +19,60 @@
   const val   = (id, fb) => { const e = byId(id); return e ? (parseFloat(e.value) || fb || 0) : fb || 0; };
   const num   = s  => parseFloat((s || '').replace(/[^0-9.\-]/g, '')) || 0;
 
-  /* ── read calculator state ───────────────────────────────── */
+  /* ── read engine state ───────────────────────────────────────
+     Workflow (v3.9): Sizing → Recommended Configuration (initial basis) → System Design /
+     Rooftop layout → Quotation BOM. The Recommended Configuration seeds the quotation through
+     syncToQuotation(); after that the Interactive BOM is authoritative, so this view reads the
+     BOM first and falls back to the Recommended Configuration. (Until v3.8 it read element ids
+     that do not exist and always showed placeholder numbers.)                              */
+  const glob = (name, fb) => { try { const v = (0, eval)(name); return (v === undefined || v === null) ? fb : v; } catch (e) { return fb; } };
+  const ival = id => { const e = byId(id); return e && 'value' in e ? String(e.value || '').trim() : ''; };
+
   function readState () {
-    const capacity  = num(txt('flowCapacity', '10'));
-    const panelW    = val('pvPanelWatt', 550);
-    const panelN    = Math.ceil((capacity * 1000) / panelW) || 19;
+    const arch      = ival('auto-sys-type') || 'hybrid';
+    const isGTI     = arch === 'gridtie';
+    const isOff     = arch === 'offgrid';
+    const archType  = isGTI ? 'Grid-Tied' : (isOff ? 'Off-Grid' : 'Hybrid (grid-backed)');
+
+    // Recommended Configuration (initial basis)
+    const recM      = txt('out-panels').match(/(\d+)\s*[×x]\s*(\d+)\s*W/i);
+    const recN      = recM ? parseInt(recM[1], 10) : 0;
+    const recW      = recM ? parseInt(recM[2], 10) : glob('FDG_DEFAULT_PANEL_W', 600);
+
+    // Quotation BOM (authoritative once synced / edited)
+    const bomW      = typeof window.getBOMPanelW === 'function' ? window.getBOMPanelW() : 0;
+    const panelW    = bomW || recW || 600;
+    const qtyP      = parseInt(ival('qty-panels'), 10) || 0;
+    const panelN    = qtyP || recN || 1;
     const totalWp   = panelN * panelW;
-    const invSize   = txt('flowInverterSize', '10kW @ 48V');
-    const battV     = val('battVoltage', 48) || val('pvBattVoltage', 48) || 48;
-    const battAh    = val('battAh', 300) || val('pvBattAh', 300) || 300;
-    const battQty   = num(txt('flowBattQty', '2'));
-    const battChem  = txt('battChemDisplay', 'LiFePO4');
-    const dod       = val('battDod', 70) || 70;
+
+    const invQ      = Math.max(1, parseInt(ival('qty-inverter'), 10) || glob('invQty', 1));
+    const invKw     = glob('invSize', 0);
+    const battV     = (typeof window.getCurrentBatteryVoltage === 'function' ? window.getCurrentBatteryVoltage() : 0) || glob('invVolts', 48) || 48;
+    const invSize   = invKw ? `${invQ > 1 ? invQ + '× ' : ''}${invKw}kW @ ${battV}V` : (txt('out-inverter') || '—');
+
+    const batM      = (ival('desc-battery') || ival('sel-battery')).match(/(\d+(?:\.\d+)?)\s*Ah/i);
+    const battAh    = isGTI ? 0 : (batM ? parseFloat(batM[1]) : glob('batSizeAh', 0));
+    const battQty   = isGTI ? 0 : (parseInt(ival('qty-battery'), 10) || 0);
+    const battChem  = 'LiFePO4';
+    const dod       = 80;
     const usableKwh = (battV * battAh * battQty * (dod / 100)) / 1000;
-    const estInv    = num(txt('flowEstInvestment', '580000'));
 
-    const dailyKwh  = num(txt('dailyEquivalent', '21.23'));
-    const monthKwh  = num(txt('monthlyKwhDisplay', '636.9'));
-    const psh       = val('flowPeakSun', 4.5) || 4.5;
-    const monthBill = val('flowBill', 8000);
-    const rate      = val('flowRate', 12.56);
+    const grand     = num(ival('sys-grandtotal'));
+    const estInv    = grand || num(txt('out-investment'));
 
-    const phase     = txt('flowPhaseDisplay', '1-Phase · 230V');
-    const archType  = txt('flowArchDisplay', 'Hybrid / On-Off Grid');
+    const dailyKwh  = num(txt('mathDailyKwh')) || 0;
+    const monthKwh  = glob('clientMonthlyKwh', 0) || dailyKwh * 365 / 12;
+    const psh       = glob('FDG_PEAK_SUN_HOURS', 4.5);
+    const monthBill = val('flowBill', 0);
+    const rate      = val('flowRate', 0) || glob('autoRate', 12.56);
+
+    const ph        = (ival('auto-phase') || '1|230').split('|');
+    const phase     = `${ph[0] === '3' ? '3-Phase' : '1-Phase'} · ${ph[1] || 230}V`;
+
+    // Rooftop layout (if a roof design exists)
+    let roof = null;
+    try { roof = window.FDGRoof && window.FDGRoof.summary ? window.FDGRoof.summary() : null; } catch (e) { roof = null; }
 
     // Canonical production constants (index.html getBOMSolarProjection): yield factor
     // FDG_SYSTEM_YIELD_FACTOR and an average month of 365/12 days; savings are capped by
@@ -56,7 +87,8 @@
     const treesEquiv  = Math.round(co2Annual / 22);
 
     return {
-      capacity, panelW, panelN, totalWp, invSize, battV, battAh, battQty,
+      arch, isGTI, isOff, recN, recW, qtyP, roof,
+      capacity: totalWp / 1000, panelW, panelN, totalWp, invSize, battV, battAh, battQty,
       battChem, dod, usableKwh, estInv, dailyKwh, monthKwh, psh, monthBill,
       rate, phase, archType, monthSolar, offsetPct, monthSaving, annualSaving,
       paybackYrs, co2Annual, treesEquiv
@@ -71,10 +103,16 @@
   /* ── build system architecture SVG ───────────────────────── */
   function buildArchSVG (s) {
     const w = 680, h = 320;
-    const isHybrid  = /hybrid/i.test(s.archType);
-    const isOffgrid = /off.?grid/i.test(s.archType);
+    // Architecture comes from the live selector (auto-sys-type), not from label text: the old
+    // /off.?grid/ test matched "Hybrid On/Off-Grid" and hid the grid node in every hybrid design.
+    const isGTI     = !!s.isGTI;
+    const isOffgrid = !!s.isOff;
+    const isHybrid  = !isGTI && !isOffgrid;
     const hasGrid   = !isOffgrid;
-    const hasBatt   = isHybrid || isOffgrid;
+    const hasBatt   = !isGTI;
+    // Hybrid: the utility is the backup source → power flows grid → inverter (via ATS).
+    // Grid-tied: inverter exports surplus / imports the shortfall.
+    const gridPath  = isHybrid ? 'M530,260 C460,260 460,160 390,160' : 'M390,160 C460,160 460,260 530,260';
 
     const gold  = '#f59e0b';
     const cyan  = '#21c7e8';
@@ -88,7 +126,7 @@
     svg += `<path id="fp-solar" d="M170,80 C240,80 240,160 310,160"/>`;
     svg += `<path id="fp-load"  d="M390,160 C460,160 460,80 530,80"/>`;
     if (hasBatt)  svg += `<path id="fp-batt" d="M350,195 C350,245 350,245 350,270"/>`;
-    if (hasGrid)  svg += `<path id="fp-grid" d="M390,160 C460,160 460,260 530,260"/>`;
+    if (hasGrid)  svg += `<path id="fp-grid" d="${gridPath}"/>`;
     svg += `</defs>`;
 
     for (let x = 0; x < w; x += 40) svg += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" stroke="${dim}" stroke-width="0.3" opacity="0.4"/>`;
@@ -113,9 +151,12 @@
     }
 
     if (hasGrid) {
-      svg += `<rect x="500" y="230" width="140" height="55" rx="12" fill="rgba(239,68,68,0.06)" stroke="${red}" stroke-width="1" stroke-dasharray="6 3"/>`;
-      svg += `<text x="570" y="253" text-anchor="middle" class="sd-node-label" fill="${red}">🔌 Grid</text>`;
-      svg += `<text x="570" y="270" text-anchor="middle" class="sd-node-value">${s.phase}</text>`;
+      svg += `<rect x="500" y="230" width="140" height="62" rx="12" fill="rgba(239,68,68,0.06)" stroke="${red}" stroke-width="1" stroke-dasharray="6 3"/>`;
+      svg += `<text x="570" y="251" text-anchor="middle" class="sd-node-label" fill="${red}">🔌 ${isHybrid ? 'Grid backup' : 'Utility grid'}</text>`;
+      svg += `<text x="570" y="268" text-anchor="middle" class="sd-node-value">${s.phase}</text>`;
+      svg += `<text x="570" y="283" text-anchor="middle" class="sd-node-value" style="opacity:.75">${isHybrid ? 'Standby · ATS switch-over' : 'Export / import'}</text>`;
+      svg += `<rect x="438" y="200" width="44" height="18" rx="4" fill="#0f172a" stroke="${red}" stroke-width="0.8"/>`;
+      svg += `<text x="460" y="213" text-anchor="middle" font-size="9" font-weight="700" fill="${red}">${isHybrid ? 'ATS' : 'NET'}</text>`;
     }
 
     svg += `<use href="#fp-solar" class="sd-flow-line" stroke="${cyan}" opacity="0.4"/>`;
@@ -134,15 +175,63 @@
       }
     }
     if (hasGrid) {
-      svg += `<circle class="sd-flow-particle" fill="${red}" style="offset-path:path('M390,160 C460,160 460,260 530,260');animation:sd-flow-grid 3.5s 0.3s linear infinite;"/>`;
+      for (let i = 0; i < 2; i++) {
+        svg += `<circle class="sd-flow-particle" fill="${red}" style="offset-path:path('${gridPath}');animation:sd-flow-grid 3.5s ${0.3 + i * 1.75}s linear infinite;"/>`;
+      }
     }
 
     svg += `</svg>`;
     return svg;
   }
 
+  /* ── workflow strip: Recommended → Roof layout → Quotation ── */
+  function buildWorkflow (s) {
+    const rec = s.recN ? `${s.recN} × ${s.recW} W` : '—';
+    const recKwp = s.recN ? fmtDec(s.recN * s.recW / 1000, 2) + ' kWp' : 'run sizing';
+    const r = s.roof;
+    const hasRoof = !!(r && r.hasDesign && r.panels > 0);
+    const roofTxt = hasRoof ? `${r.panels} × ${r.watt} W` : (r && r.hasDesign ? 'roof traced' : 'not designed');
+    const roofSub = hasRoof ? `${fmtDec(r.kwp, 2)} kWp · roof holds ${r.capacity}` : 'optional · satellite layout';
+    const q = `${s.panelN} × ${s.panelW} W`;
+    const qSub = fmtDec(s.totalWp / 1000, 2) + ' kWp · Interactive BOM';
+    const recOk = s.recN && s.recN === s.panelN && s.recW === s.panelW;
+    const roofOk = hasRoof && r.panels === s.panelN;
+    let status, cls;
+    if (hasRoof && !roofOk) { status = `Roof layout has ${r.panels} panels, quotation has ${s.panelN}.`; cls = 'warn'; }
+    else if (hasRoof && roofOk) { status = 'Recommended configuration, roof layout and quotation are in sync.'; cls = 'ok'; if (!recOk) status = 'Roof layout and quotation are in sync (quotation edited from the recommended basis).'; }
+    else if (recOk) { status = 'Quotation follows the recommended configuration. Next: lay the panels on the client’s roof.'; cls = 'ok'; }
+    else { status = 'Quotation was edited from the recommended configuration — the BOM is used for the design below.'; cls = 'info'; }
+    const step = (n, lbl, val, sub, on, act) => `
+      <div class="sd-wf-step ${on ? 'on' : ''}"${act ? ` data-sd-act="${act}" role="button" tabindex="0"` : ''}>
+        <div class="sd-wf-num">${n}</div>
+        <div><div class="sd-wf-lbl">${lbl}</div><div class="sd-wf-val">${val}</div><div class="sd-wf-sub">${sub}</div></div>
+      </div>`;
+    return `<div class="sd-workflow">
+      <div class="sd-wf-steps">
+        ${step(1, 'Recommended configuration', rec, recKwp + ' · initial basis', !!s.recN, 'calc')}
+        <div class="sd-wf-arrow">→</div>
+        ${step(2, 'Rooftop layout', roofTxt, roofSub, hasRoof, 'roof')}
+        <div class="sd-wf-arrow">→</div>
+        ${step(3, 'Quotation BOM', q, qSub, true, 'quote')}
+      </div>
+      <div class="sd-wf-status ${cls}">${status}${hasRoof && !roofOk ? ' <button type="button" class="sd-wf-btn" data-sd-act="use-roof">Use ' + r.panels + ' panels in quotation</button>' : ''}</div>
+    </div>`;
+  }
+
   /* ── build panel layout (interactive) ────────────────────── */
   function buildPanelLayout (s) {
+    const r = s.roof;
+    if (r && r.hasDesign && r.panels > 0 && window.FDGRoof && window.FDGRoof.mount) {
+      const synced = r.panels === s.panelN;
+      return `<div class="sd-roof-mirror" data-sd-act="roof" role="button" tabindex="0" title="Open the Rooftop Designer"><canvas class="sd-roof-cv"></canvas></div>
+        <div class="sd-panel-legend">
+          <span>🛰️ Rooftop layout · ${r.faces} roof face${r.faces > 1 ? 's' : ''}${r.site ? ' · ' + r.site.replace(/[<>&"]/g, '') : ''}</span>
+          <span style="margin-left:auto;font-family:var(--mono);font-size:10px;color:${synced ? '#10b981' : '#f59e0b'};">${r.panels} placed · quotation ${s.panelN} ${synced ? '✓' : '≠'}</span>
+        </div>`;
+    }
+    return buildPanelGrid(s);
+  }
+  function buildPanelGrid (s) {
     const cols = Math.ceil(Math.sqrt(s.panelN * 2.1));
     const rows = Math.ceil(s.panelN / cols);
     let html = `<div class="sd-panel-grid" style="grid-template-columns:repeat(${cols}, 1fr);">`;
@@ -421,8 +510,8 @@
   function buildSLD (s) {
     const w = 620, h = 280;
     const gold = '#f59e0b', cyan = '#21c7e8', green = '#10b981', violet = '#a96df3', dim = '#1e293b';
-    const hasBatt = !/grid.?tie/i.test(s.archType);
-    const hasGrid = !/off.?grid/i.test(s.archType);
+    const hasBatt = !s.isGTI;
+    const hasGrid = !s.isOff;
 
     let svg = `<svg class="sd-sld-svg" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">`;
 
@@ -501,6 +590,8 @@
         <div class="design-hero-badge"><span class="pulse"></span>LIVE SYNC</div>
       </div>
 
+      ${buildWorkflow(s)}
+
       <!-- Stats Row -->
       <div class="sd-stats-row">
         <div class="sd-stat-tile" data-accent="cyan">
@@ -543,7 +634,7 @@
             <div class="sd-card-icon cyan">☀</div>
             <div>
               <div class="sd-card-title">Panel Layout</div>
-              <div class="sd-card-subtitle">${s.panelN} panels · ${s.panelW}W each · 2 strings</div>
+              <div class="sd-card-subtitle">${s.panelN} panels · ${s.panelW}W each · synced with quotation</div>
             </div>
             <div class="sd-collapse-chevron">▾</div>
           </div>
@@ -774,6 +865,22 @@
     const container = byId('view-design');
     if (!container) return;
 
+    // Rooftop layout mirror + workflow actions
+    const roofCv = container.querySelector('.sd-roof-cv');
+    if (roofCv && window.FDGRoof && window.FDGRoof.mount) window.FDGRoof.mount(roofCv);
+    container.querySelectorAll('[data-sd-act]').forEach(function (el) {
+      const go = function (e) {
+        e.stopPropagation();
+        const act = el.getAttribute('data-sd-act');
+        if (act === 'roof' && window.FDGRoof) window.FDGRoof.open();
+        else if (act === 'use-roof' && window.FDGRoof) { window.FDGRoof.useInQuote(); setTimeout(render, 60); }
+        else if (act === 'quote' && typeof window.switchView === 'function') window.switchView('view-quote', document.querySelector('.nav-item[onclick*=view-quote]'));
+        else if (act === 'calc' && typeof window.switchView === 'function') window.switchView('view-calc', document.querySelector('.nav-item[onclick*=view-calc]'));
+      };
+      el.addEventListener('click', go);
+      el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
+    });
+
     // Collapsible cards
     container.querySelectorAll('[data-toggle="collapse"]').forEach(function (hdr) {
       hdr.style.cursor = 'pointer';
@@ -888,6 +995,21 @@
       if (viewId === 'view-design') render();
     };
   }
+
+  /* ── live refresh while the design view is open ──────────────
+     Engine/BOM edits elsewhere (and rooftop layout changes) re-render this view; events that
+     start inside the view itself (its own sliders) do not, so their state is kept.          */
+  let liveT = null;
+  function liveRefresh (e) {
+    const d = byId('view-design');
+    if (!d || !d.classList.contains('active')) return;
+    if (e && e.target && e.target.closest && e.target.closest('#view-design')) return;
+    clearTimeout(liveT); liveT = setTimeout(render, 250);
+  }
+  document.addEventListener('input', liveRefresh, true);
+  document.addEventListener('change', liveRefresh, true);
+  function hookRoof () { if (window.FDGRoof && window.FDGRoof.onChange) window.FDGRoof.onChange(function () { liveRefresh(null); }); else setTimeout(hookRoof, 500); }
+  hookRoof();
 
   /* ── also refresh when coming back to design from calc ────── */
   const obs = new MutationObserver(function () {
