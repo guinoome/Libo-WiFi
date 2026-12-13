@@ -22,12 +22,18 @@ function label(r) { r = r || REL; return r ? 'v' + r.appVersion + ' · build ' +
 function shell() { if (!bridge) return null; try { return JSON.parse(bridge.updateStatus()); } catch (e) { return null; } }
 
 /* global used by document templates: " · App 3.8.0 (20261214-001)" */
+/* revision label everywhere ("REV 3.8.0") — read from release.json, the single version source */
+window.fdgRev = function () { return 'REV ' + (REL ? REL.appVersion : '3.8.0'); };
+function paintRev() {
+  var nodes = document.querySelectorAll('.sidebar-logo > div, [data-fdg-rev]');
+  Array.prototype.forEach.call(nodes, function (n) { if (/^REV\s+/i.test((n.textContent || '').trim())) n.textContent = window.fdgRev(); });
+}
 window.fdgAppStamp = function () { return REL ? ' · App ' + esc(REL.appVersion) + ' (' + esc(REL.buildNumber) + (REL.commitSha ? ' · ' + esc(String(REL.commitSha).slice(0, 7)) : '') + ')' : ''; };
 
 function load() {
   return fetch('./release.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; })
     .catch(function () { return null; })
-    .then(function (j) { if (j && j.appVersion) REL = j; listeners.forEach(function (f) { try { f(REL); } catch (e) {} }); paintBadge(); return REL; });
+    .then(function (j) { if (j && j.appVersion) REL = j; listeners.forEach(function (f) { try { f(REL); } catch (e) {} }); paintBadge(); paintRev(); setTimeout(paintRev, 1500); return REL; });
 }
 
 /* ── sidebar badge ─────────────────────────────────────────────── */
