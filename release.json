@@ -1,19 +1,15 @@
 {
   "appName": "FDG Solar Visayas",
-  "appVersion": "3.9.0",
-  "buildNumber": "20261214-004",
-  "releaseDate": "2026-12-14",
+  "appVersion": "3.10.0",
+  "buildNumber": "20261215-001",
+  "releaseDate": "2026-12-15",
   "commitSha": null,
   "dataSchemaVersion": 1,
   "minimumSupportedVersion": "3.8.0",
   "updateChannel": "stable",
   "releaseNotes": [
-    "Default solar module is now 600 W (was 550 W): sizing, Recommended Configuration, BOM and roof layout use it. Roof layout footprint 2382 × 1134 mm (72-cell 600 W class, e.g. LONGi Hi-MO 7 LR7-72HGD-600M); use a custom size for 78-cell 600 W modules (2465 × 1134 mm).",
-    "Interactive BOM: Wi-Fi monitoring dongle is the default accessory (1 per inverter). An accessory you pick yourself, and saved quotes you reopen, keep their own choice.",
-    "System Design follows the workflow: Recommended Configuration → Rooftop layout → Quotation BOM, with a status strip that flags any mismatch. It now reads the real engine and BOM values instead of placeholder numbers, and shows the real roof layout when one exists.",
-    "Hybrid systems show the grid as backup through the ATS (grid → inverter) in the System Design diagram. The calculator's Energy Flow now tracks battery state of charge and has Typical day / Cloudy spell / Brownout views, so grid backup appears when the battery reaches reserve.",
-    "Rooftop Designer: Google satellite works without an API key (Google's standard map embed under the design). Esri imagery gets an optional sharpen + contrast boost. Roof detection and exported images still use Esri.",
-    "Rooftop Designer: the panel layout keeps the quotation panel quantity in sync (switchable). Reopened quotes are not changed until the layout itself is edited.",
-    "SLD Photo Library: empty slots show built-in reference illustrations, clearly marked “REFERENCE ILLUSTRATION · replace with site photo”. Uploaded site photos always replace them; they can be switched off."
+    "Electrical plan set (📐 Plan Set (A3)): six A3 sheets generated from the quotation, BOM and roof layout — E-0 cover and sheet index, E-1 general notes and legend, E-2 PV string wiring and string calculation, E-3 single-line diagram, E-4 protective device, conductor/voltage-drop and equipment schedules with design checks, S-1 array layout, stringing and mounting. Every sheet is stamped FOR ELECTRICAL ENGINEER REVIEW — NOT AN APPROVED DESIGN, with a blank engineer review and seal block.",
+    "Plan set design inputs (module and inverter data, site temperatures, cable runs, voltage-drop limits, cable sizes) are entered in the plan-set window and kept on the device. Unknown values show INPUT REQUIRED, never an assumed pass; cable ampacity is left to the electrical engineer.",
+    "One electrical basis for the SLD, the BOM and the plan set: breaker ratings and quantities on the drawings equal the quotation. The SLD's main battery breaker now uses the BOM rule (it had an extra factor that could size it differently from what is quoted)."
   ]
 }

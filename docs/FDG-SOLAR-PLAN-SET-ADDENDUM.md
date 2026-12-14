@@ -145,3 +145,18 @@ default that is not confirmed produces a REVIEW or INPUT REQUIRED check.
 - Whether the Android build bundles the new files (APK not rebuilt).
 - S-1 with real Rooftop Designer drawings beyond the synthetic two-face test layout.
 - Module Vmp/Imp and Vmp temperature coefficient for the exact module supplied; all inverter DC data.
+
+---
+
+## Release 3.10.0 (build 20261215-001, 2026-12-15)
+
+The plan set (work packages 1 and 2) ships as **REV 3.10.0**. `release.json` is the version source; the
+`REV 3.9.0` fallbacks in `index.html` and `resources/fdg-release.js` were updated to match, and the
+`fdg-release.js` cache key was bumped to `?v=1.0.2`. `minimumSupportedVersion` stays `3.8.0`. Version
+comparison in the Android update engine is numeric per part (`compareSemver`), so 3.10.0 sorts after 3.9.0;
+build numbers compare as `YYYYMMDD-NNN` (20261215-001 > 20261214-004).
+
+The APK is rebuilt from the release commit (`android/build.ps1`). The over-the-air manifest
+(`updates/stable/*`, handover §5 steps 3–5) is **not** generated or published in this release: installed
+phones get 3.10.0 by installing the new APK, not over the air. Over-the-air updating is still not verified on
+a physical device.
