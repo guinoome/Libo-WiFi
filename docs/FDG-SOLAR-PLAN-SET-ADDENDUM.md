@@ -160,3 +160,12 @@ The APK is rebuilt from the release commit (`android/build.ps1`). The over-the-a
 (`updates/stable/*`, handover §5 steps 3–5) is **not** generated or published in this release: installed
 phones get 3.10.0 by installing the new APK, not over the air. Over-the-air updating is still not verified on
 a physical device.
+
+**Update, 2026-12-15 — over-the-air update published.** The note above is superseded: the signed manifest for
+3.10.0 was generated with `tools/release/make-update.mjs --commit e004bcf`, checked with `--verify`, committed
+(`227cb02`, "Update manifest 3.10.0") and pushed to `main`. Checked as served by
+`raw.githubusercontent.com/guinoome/Libo-WiFi/main/updates/stable/`: signature valid against
+`android/update-public-key.pem`, 17 files, 0 size/SHA-256 mismatches against commit `e004bcf`. One stale link in
+`index.html` (`FDG Solar Claude_files/css2`) is not in the repository and is skipped by both the manifest and the
+APK build. Phones on 3.8.0 or later pick it up on their next update check. **Still not verified:** a real phone
+downloading, activating and (if needed) rolling back this update.
