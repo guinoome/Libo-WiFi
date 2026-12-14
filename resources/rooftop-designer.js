@@ -2265,7 +2265,17 @@ window.FDGRoof={
   useInQuote:useInQuote,
   pdfSection:pdfSection,
   warm:function(){ return tilesReady(0); },
-  refresh:function(){ req(); }
+  refresh:function(){ req(); },
+  // Read-only geometry for drawings (plan set S-1). Local metres, +x east, +y north. Copies, never live state.
+  layout:function(){
+    return {
+      site:S.site ? (S.site.label||'') : '',
+      spec:{watt:spec().watt, L:spec().L, W:spec().W},
+      planes:S.planes.map(function(pl){ return {id:pl.id, name:pl.name, pts:pl.pts.map(function(q){ return [q[0],q[1]]; }), tilt:pl.tilt, az:pl.az, mount:pl.mount, orient:pl.orient}; }),
+      obs:S.obs.map(function(o){ return {name:o.name, pts:o.pts.map(function(q){ return [q[0],q[1]]; })}; }),
+      panels:S.panels.map(function(p){ return {pl:p.pl, x:p.x, y:p.y, a:p.a, du:p.du, dv:p.dv, pts:rectPts(p.x,p.y,p.a,p.du,p.dv)}; })
+    };
+  }
 };
 
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',init); else init();

@@ -1213,6 +1213,7 @@ textarea { resize: vertical; min-height: 70px; line-height: 1.5; }
         <button class="btn" style="background:#7c3aed;color:#fff;" onclick="generatePDFQuote()">📑 PDF Full Quote</button>
         <button class="btn" style="background:#059669;color:#fff;" onclick="openTurnoverForm()">📋 Turnover &amp; Warranty</button>
         <button class="btn btn-blue" style="background:#2563eb;color:#fff;" onclick="openSLD()">⚡ Single-Line Diagram</button>
+        <button class="btn" style="background:#b91c1c;color:#fff;" onclick="FDGPlanSet.open()" title="A3 electrical plan set — for electrical engineer review">📐 Plan Set (A3)</button>
         <button class="btn" style="background:#0891b2;color:#fff;" onclick="openSLDPhotoLibrary()">📷 SLD Photo Library</button>
         <button class="btn" style="background:#1877f2;color:#fff;" onclick="generateMessengerCard()">📱 Share Card (Messenger)</button>
         <button class="btn btn-slate" onclick="openJobOrder(false)">🔒 Job Order</button>
@@ -4192,7 +4193,7 @@ async function openJobOrder(withPrices) {
   const perStringA  = (batQtyV > 1) ? (dcA_bat / batQtyV) : 0;
   const perStringBr = (batQtyV > 1) ? next(perStringA * 1.25) : 0;
   const needBusbar  = batQtyV > 2;
-  const dcA_pv = 14;
+  const dcA_pv = FDGElec.PV_ISC_A;   // shared basis (600 W module Isc 13.6 A + margin; x1.25 = 18.1 A -> 20 A)
   const dcPvBr = next(dcA_pv * 1.25);
   const phaseLbl = sysPhaseVal === 3 ? '3P' : '2P';
 
@@ -4536,7 +4537,7 @@ async function generateDoc(type) {
     const needBusbar  = batQtyV > 2;
     // DC PV array per string: 600 W class module Isc 13.6–14.5 A → design on 14.5 A
     // (×1.25 = 18.1 A → 20 A breaker, same breaker as the former 14 A / 550 W basis).
-    const dcA_pv    = 14.5;
+    const dcA_pv    = FDGElec.PV_ISC_A;
     const dcPvBr    = nextBreaker(dcA_pv * 1.25);
     const phaseLbl  = sysPhaseVal === 3 ? '3P' : '2P';
     // MPPT distribution: ≤7 panels = 1 MPPT, >7 = 1 MPPT per 7 panels
@@ -4658,20 +4659,14 @@ function readSLDConfig() {
     panelsByMppt.push(i === mpptCount - 1 ? basePerMppt + remainder : basePerMppt);
   }
 
-  // Existing protection calculation convention retained; source values now match BOM.
-  const STD = [10,15,20,30,40,50,60,75,100,125,150,200,225,250,300,400,500,630,800,1000,1250,1600];
-  const next = a => { for (const b of STD) if (b >= a) return b; return STD[STD.length-1]; };
-  const acDiv = (phase===3 ? 1.732 : 1) * V_AC * 0.9;
-  const acA_inv = sInvKw > 0 ? (sInvKw * 1000) / acDiv : 0;
-  const acBr = next(acA_inv * 1.25);
-  const gridIso = next(acA_inv * 1.25 * 1.1);
-  const dcA_bat = batQ>0 && sInvKw>0 ? (sInvKw * 1000) / V_DC_BAT : 0;
-  const dcBatMain = batQ>0 ? next((dcA_bat / 0.976) * 1.25) : 0;
-  const perStringA = batQ>1 ? dcA_bat / batQ : dcA_bat;
-  const perStringBr = batQ>1 ? next(perStringA * 1.25) : 0;
-  const dcPvA = 14;
-  const dcPvBr = next(dcPvA * 1.25);
-  const needBusbar = batQ > 2;
+  // Protection ratings come from the shared FDGElec basis (the same rules the BOM and Job Order use),
+  // so the drawing shows exactly the breakers that are quoted.
+  const E = FDGElec.design({ sInvKw, invQty: invQ, panels, phase, V_AC, V_DC_BAT, batQ, mpptOverride: manualMppt });
+  const acA_inv = E.acA, acBr = E.acBr, gridIso = E.gridIso;
+  const dcA_bat = E.dcBatA, dcBatMain = E.dcBatMain;
+  const perStringA = batQ>1 ? E.perStringA : dcA_bat, perStringBr = E.perStringBr;
+  const dcPvA = E.pvIscA, dcPvBr = E.dcPvBr;
+  const needBusbar = E.needBusbar;
 
   return {
     panels, panelW, pvKwp, panelsByMppt, mpptCount,
@@ -9375,8 +9370,10 @@ async function clearAllSLDPhotos() {
 
 <script defer src="./resources/solar-design.js?v=2.1.0" data-fdg-design="solar"></script>
 <script defer src="./resources/remaster-rev37.js?v=3.9.2" data-fdg-remaster="rev37"></script>
-<script defer src="./resources/rooftop-designer.js?v=1.3.2" data-fdg-roof="designer"></script>
+<script defer src="./resources/rooftop-designer.js?v=1.3.3" data-fdg-roof="designer"></script>
+<script defer src="./resources/fdg-elec.js?v=1.1.0"></script>
 <script defer src="./resources/fdg-sld-library.js?v=1.0.0" data-fdg-sld="library"></script>
+<script defer src="./resources/fdg-plan-set.js?v=1.0.0" data-fdg-plan="set"></script>
 <script defer src="./resources/quote-studio.js?v=1.1.1" data-fdg-quote="studio"></script>
 <script defer src="./resources/fdg-print-fit.js?v=1.0.0" data-fdg-print="fit"></script>
 <script defer src="./resources/fdg-core.js?v=1.1.0" data-fdg-core="core"></script>
