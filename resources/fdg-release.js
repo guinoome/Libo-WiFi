@@ -21,9 +21,9 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function
 function label(r) { r = r || REL; return r ? 'v' + r.appVersion + ' · build ' + r.buildNumber : 'version unknown'; }
 function shell() { if (!bridge) return null; try { return JSON.parse(bridge.updateStatus()); } catch (e) { return null; } }
 
-/* global used by document templates: " · App 3.10.0 (20261215-001)" */
-/* revision label everywhere ("REV 3.10.0") — read from release.json, the single version source */
-window.fdgRev = function () { return 'REV ' + (REL ? REL.appVersion : '3.10.0'); };
+/* global used by document templates: " · App 3.11.0 (20261215-002)" */
+/* revision label everywhere ("REV 3.11.0") — read from release.json, the single version source */
+window.fdgRev = function () { return 'REV ' + (REL ? REL.appVersion : '3.11.0'); };
 function paintRev() {
   var nodes = document.querySelectorAll('.sidebar-logo > div, [data-fdg-rev]');
   Array.prototype.forEach.call(nodes, function (n) { if (/^REV\s+/i.test((n.textContent || '').trim())) n.textContent = window.fdgRev(); });
