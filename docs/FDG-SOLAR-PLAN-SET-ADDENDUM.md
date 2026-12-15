@@ -432,3 +432,12 @@ print-shim routing checked in a page (plan set → `printAs("A3L")`, other pages
 old-shell bridge: valid PDF 1.4, 7 pages, MediaBox 1190.55 × 841.89 pt (A3), xref offsets checked, 4.9 MB, 3.4 s; plan-set PDF
 7 variants, 7 A3 pages; documents clean. **Not verified:** A3 printing on a physical Android device (APK not
 rebuilt).
+
+### 3.11.0 released (2026-12-15)
+
+`dev/unified-platform` fast-forwarded into `main` (`7cc3e9b`); signed manifest 3.11.0 build 20261215-002 committed
+(`8c2c5fb`, 17 files pinned to `7cc3e9b`, `minimumShellVersionCode` 0 so every installed shell from 3.8 takes it).
+Checked as served from `raw.githubusercontent.com/.../main/updates/stable/`: signature valid with
+`android/update-public-key.pem`, 17 / 17 file hashes match. APK 3.11.0 (versionCode 159) built, signed with the
+same certificate (SHA-256 `cc4fb0f4…e3bd`), not committed (`android/dist` is ignored).
+**Not verified:** download, activation and A3 printing on a physical Android phone.
