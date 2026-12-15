@@ -1,9 +1,9 @@
 {
   "manifestVersion": 1,
   "appName": "FDG Solar Visayas",
-  "appVersion": "3.10.0",
-  "buildNumber": "20261215-001",
-  "commitSha": "e004bcfab573e6d1439257f13cf42311f41387ef",
+  "appVersion": "3.11.0",
+  "buildNumber": "20261215-002",
+  "commitSha": "7cc3e9bc87ad75f25a3daf05b345d50cec9ac106",
   "releaseDate": "2026-12-15",
   "dataVersion": 1,
   "schemaVersion": 1,
@@ -11,20 +11,21 @@
   "minimumShellVersionCode": 0,
   "updateChannel": "stable",
   "releaseNotes": [
-    "Electrical plan set (📐 Plan Set (A3)): six A3 sheets generated from the quotation, BOM and roof layout — E-0 cover and sheet index, E-1 general notes and legend, E-2 PV string wiring and string calculation, E-3 single-line diagram, E-4 protective device, conductor/voltage-drop and equipment schedules with design checks, S-1 array layout, stringing and mounting. Every sheet is stamped FOR ELECTRICAL ENGINEER REVIEW — NOT AN APPROVED DESIGN, with a blank engineer review and seal block.",
-    "Plan set design inputs (module and inverter data, site temperatures, cable runs, voltage-drop limits, cable sizes) are entered in the plan-set window and kept on the device. Unknown values show INPUT REQUIRED, never an assumed pass; cable ampacity is left to the electrical engineer.",
-    "One electrical basis for the SLD, the BOM and the plan set: breaker ratings and quantities on the drawings equal the quotation. The SLD's main battery breaker now uses the BOM rule (it had an extra factor that could size it differently from what is quoted)."
+    "PV DC breakers and surge protectors are 400, 600 or 1000 V DC — the lowest class that covers the longest string's open-circuit voltage on a cold morning (with the default module: up to 7 in series 400 V, 8–11 600 V, 12+ 1000 V).",
+    "Panels are spread evenly over the inverter's MPPT inputs (11 panels on 3 inputs: 4 + 4 + 3), the same in the BOM, SLD and plan set.",
+    "Mounting: optional 3 rails per run for windy sites (mountain top, near the sea); rails, L-feet, mid clamps, end clamps, splices and grounding lugs all scale with it. Conductor sizes, breaking capacity and grounding sizes are selected from PEC tables for the electrical engineer to review.",
+    "Plan set: new sheet S-2, system isometric and mounting detail. On Android the plan set now saves as an A3 landscape PDF (older app builds write the A3 PDF file directly)."
   ],
-  "baseUrl": "https://raw.githubusercontent.com/guinoome/Libo-WiFi/e004bcfab573e6d1439257f13cf42311f41387ef/",
-  "generatedAt": "2026-12-14T17:37:54.749Z",
+  "baseUrl": "https://raw.githubusercontent.com/guinoome/Libo-WiFi/7cc3e9bc87ad75f25a3daf05b345d50cec9ac106/",
+  "generatedAt": "2026-12-15T09:13:20.988Z",
   "assetManifest": [
     {
       "path": "index.html",
-      "size": 559551
+      "size": 564202
     },
     {
       "path": "release.json",
-      "size": 1324
+      "size": 1118
     },
     {
       "path": "resources/fdg-core.css",
@@ -36,11 +37,11 @@
     },
     {
       "path": "resources/fdg-elec.js",
-      "size": 8980
+      "size": 26101
     },
     {
       "path": "resources/fdg-plan-set.js",
-      "size": 85211
+      "size": 119229
     },
     {
       "path": "resources/fdg-print-fit.js",
@@ -88,14 +89,14 @@
     }
   ],
   "assetHashes": {
-    "index.html": "e7298f92746eb443dfebce341959afe0457a0c571c92e669fb0a96c857dfe77d",
-    "release.json": "b72511649a0f9f6af9bc8dcbdada0ed4e4ee77e8fdd38b2a1c7ab1351f89e38e",
+    "index.html": "bf441ae20db1172e8039009743c793f43e313e3ad3903a46ed3f8caa5c44f73f",
+    "release.json": "b6d226946cb052facc993839442de388f3c4977b4ae7b2dcfcb0b1fcb4306ac4",
     "resources/fdg-core.css": "cc5bfff6bef97c62ff280195304003845a4628f1d87d1e00aa0918b41744ea54",
     "resources/fdg-core.js": "ea1251919324208f209dd90103cb855ba13efefbce74fc5ab5ab92ffddb6dc16",
-    "resources/fdg-elec.js": "b53d3eff7e086535054772cbfe127343d5adb4ea4e153f73f9192b697c578035",
-    "resources/fdg-plan-set.js": "ce7aaad7647c87a4a1ce2b51e5c715e7c7d0ee9ebe57635d560f7d50a67dc97f",
+    "resources/fdg-elec.js": "15095069bf18281b3bc618fb461de5a806288912f431023dc46504ef36838656",
+    "resources/fdg-plan-set.js": "14e73bcf9ef1a6aed1d462d0447a71cf6cc85801b6c57201c6624c86c020c5db",
     "resources/fdg-print-fit.js": "377a8aa43dee2d7e9d97bb789dc31798e62f5720d40f05006f7065fa658f4a18",
-    "resources/fdg-release.js": "145db6dc36224d2d3a8547a714d0ccc0762624673f4edb6d0aa628013b69bda8",
+    "resources/fdg-release.js": "5b0ddf7cc6fbbc31f9ab7d213aa62845ab88252c0757ddc635fee94abc237cc8",
     "resources/fdg-sld-library.js": "823d45ddc5effb6d2d716f1f3a0780a3bc63288015a59934c4dc4b215b690836",
     "resources/quote-studio.css": "a08ead53dc3c020e18ed09aa3e3f8d2b8931489b5470735f558542432ab6d467",
     "resources/quote-studio.js": "214db9ddb0c746702ab4c6980abc37ce56fe913f9d9d8309f5ef52c7de6d0d5c",
