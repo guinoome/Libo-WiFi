@@ -169,3 +169,266 @@ a physical device.
 `index.html` (`FDG Solar Claude_files/css2`) is not in the repository and is skipped by both the manifest and the
 APK build. Phones on 3.8.0 or later pick it up on their next update check. **Still not verified:** a real phone
 downloading, activating and (if needed) rolling back this update.
+
+---
+
+## Work package 3 — end-clamp quantity and PEC review of the quoted electrical basis (2026-12-15)
+
+`resources/fdg-elec.js` v1.2.0, `resources/fdg-plan-set.js` v1.1.0, `index.html` (BOM, Job Order, quote snapshot).
+Everything below changes **quoted quantities or ratings on purpose**; each change is listed with its effect.
+Saved quotes are protected (see "Quote history").
+
+### 1. Mounting counted per continuous panel run
+
+**Defect.** Every BOM quoted **4 end clamps** whatever the array size. That is right only for one unbroken row
+of modules. Each run has 2 rails and each rail has 2 ends, so every run needs 4 end clamps. The same
+single-run assumption also undercounted rails for odd-sized runs and bonding lugs, and overcounted splices.
+
+**Rule now** (`FDGElec.mounting(panels, runs)`, one place for BOM price, Job Order, quotation BOM and plan set S-1):
+
+| Item | Per run of *k* modules |
+|---|---|
+| Rails 2.4 m | 2 × ceil(k/2) |
+| L-feet | 3 per rail (unchanged) |
+| Mid clamps | 2 × (k − 1) |
+| End clamps | **4** |
+| Splice kits | 2 × (ceil(k/2) − 1) |
+| Grounding (bonding) lugs | **2** (one per rail, PEC Art. 2.50 / 6.90 bonding) |
+
+One run gives exactly the former figures, so the old rule is the one-run case of the new one.
+
+**How many runs** (`FDGElec.mountRuns`), in this order:
+1. **Entered** in the new BOM field *Panel Runs (Mounting)*: a count (`2`) or modules per run (`5+3`).
+2. **Rooftop Designer layout**, when its module count equals the quoted panel count. Runs are found by the row
+   clustering that S-1 already used (moved from the plan set into `FDGElec.layoutRows`, so there is one copy).
+3. **Estimate** when neither exists: at most **8 modules per run** (about 9–10 m in portrait), spread evenly.
+   This is an assumption, not a measured value; the BOM row says "estimate" so it is visible.
+
+**Price effect (live hardware prices on the test machine).** 10 panels, no layout: estimate 2 runs (5 + 5),
+mounting ₱8,595.01 → ₱10,135.02 (+2 rails, +6 L-feet, +4 end clamps, +2 lugs, −2 mid clamps). 20 panels:
+3 runs (7 + 7 + 6), ₱18,687.59. Enter `1` in the field to price a genuine single row.
+
+**Quote history.** A saved quote now records the runs it was priced on (e.g. `5+5`) in its snapshot, so it
+reopens with the same quantities even if the roof layout changes later. Quotes saved before this change have
+no such entry; they reopen on **one run** (the old 4-end-clamp basis) and reproduce their saved amount
+(checked: ₱8,595.01 before and after). Clear the field on a reopened quote to recount on the current rule.
+
+### 2. PEC review of the electrical basis
+
+Article-level citations only. No PEC table values are reproduced or assumed; confirm the PEC edition adopted
+by the local building official.
+
+| Item | Was | Now | Basis |
+|---|---|---|---|
+| PV string breaker (CB-PV) | 125 % × Isc 14.5 A = 18.1 A → **20 A** | 125 % × 125 % × Isc = 22.7 A → **25 A** | PEC Art. 6.90 (PV circuit maximum current is 125 % of Isc; the device is rated at least 125 % of that) and Art. 2.40. The plan set's string check already used 156 %; the BOM now agrees with it. 25 A is a standard ampere rating; the general breaker list skips it, so PV uses its own list. |
+| PV DC device voltage (breaker, SPD, terminal block) | **400 V DC** (150 V for a 24 V battery) — taken from the battery bus voltage | **1000 V DC** | PEC Art. 6.90: PV equipment is rated for the maximum PV system voltage (string Voc at the lowest temperature). A 10 × 600 W string is about 534 V cold, above the former 400 V rating. |
+| Bonding conductor label | "#6 AWG (16 mm²)" | "14 mm² (#6 AWG)" | #6 AWG is 13.3 mm²; the Philippine building-wire size is 14 mm². Label only, no quantity change. |
+| MC4 connectors / DC terminal block poles on the quotation BOM | 1 per 7 panels | 1 per PV input (same count as the DC breakers and SPDs, and as the Job Order) | Consistency; no price effect (not priced separately). |
+
+New plan-set design checks (E-4): PV breaker ≥ 1.5625 × module Isc; PV breaker ≤ module **maximum series
+fuse rating** (new design input, from the module datasheet — INPUT REQUIRED until entered); PV DC device
+rating ≥ highest string Voc at the lowest temperature.
+
+**Price effect.** None from the PV changes: the hardware price list has one "DC Breaker" and one "DC SPD" price
+for all ratings. A 1000 V DC device may cost more than a 400 V one — update those two prices if it does.
+
+**Reviewed and left as they are (for the electrical engineer):**
+- AC breakers at 125 % of the inverter current from kW ÷ (V × PF 0.9): consistent with the continuous-current
+  rule (PEC Art. 2.40 / 6.90 / 7.5); confirm against the inverter's rated maximum continuous output current.
+- Battery breakers at 125 % of inverter kW ÷ bus voltage (PEC Art. 4.80 / 2.40): unchanged.
+- ATS on grid-tie, anti-islanding relay on off-grid, and 4 AC breakers per inverter on every topology: already
+  flagged REVIEW on E-4; left in the BOM because removing them changes the price and is a commercial decision.
+- CB-GRID / MDP and the utility interconnection point (PEC Art. 7.5) are still not quoted.
+- Conductor ampacity, breaking capacity (kA), grounding electrode system and conductor sizes (PEC Art. 2.50,
+  3.10): still the electrical engineer's selection; the plan set shows TBS rather than guessing.
+
+### Verification (2026-12-15)
+
+| Check | Result |
+|---|---|
+| Parity script: `design()` vs BOM formulas re-stated independently | 20,736 cases, 0 mismatches (PV breaker now 25 A) |
+| BOM quantities (`qty`) | 225 cases, 0 mismatches |
+| Mounting: one run = former rule (5 sizes); per-run lists (6); estimate (7 sizes, no run > 8); run-source priority (8 cases); `layoutRows` on a synthetic layout with a gap (runs 4 + 2 + 2 + 3 → 16 end clamps) | 0 mismatches |
+| String and voltage-drop hand calculations | unchanged, exact |
+| App (browser): 10 / 20 panels, entered `1`, `3`, `12+8` | quantities and mounting prices as in section 1 |
+| Old quote reopened (snapshot without the field) | field set to 1, 4 end clamps, ₱8,595.01 = saved amount |
+| New quote snapshot | runs pinned (`5+5`), reopens with 8 end clamps |
+| Job Order BOM rows | runs, end clamps 4 × runs, lugs 2 × runs, 25 A / 1000 V DC devices, 14 mm² label |
+| Plan set, 17-panel two-face layout | 3 runs (6 + 6 + 5); layout needs 12 end clamps, quoted 12 → PASS; new protection checks present |
+| Plan-set PDF, 7 variants | 6 pages each, A3 420.2 × 297 mm, 0 bad or NaN coordinates, off-sheet text count unchanged |
+| `tests/pricing.test.mjs` | 22 / 22 |
+| `android/tests/run-update-tests.mjs` | 31 / 31 |
+| Document regressions (`run.mjs`) | quote 6, job order 3, SLD 5, turnover 7, portfolio 3 pages; no clipping or overlaps |
+
+**Not verified:** review by a licensed electrical engineer; the 8-modules-per-run estimate against real FDG
+installations; real Rooftop Designer layouts other than the synthetic test layout; actual prices of 1000 V DC
+breakers and SPDs; the APK and over-the-air update (not rebuilt or published for this change).
+
+---
+
+## Work package 4 — 3-rail option, 400 V PV DC basis, conductor / kA / grounding selection (2026-12-15)
+
+`resources/fdg-elec.js` v1.3.0, `resources/fdg-plan-set.js` v1.2.0, `index.html`. Founder decisions recorded
+2026-12-15: end clamps are counted per array/string run (not per panel — mid clamps sit between panels); the
+8-modules-per-run estimate is accepted as FDG's safe level; PV DC devices use **400 V DC minimum** (what is
+available locally). This section supersedes the "1000 V DC" row of work package 3.
+
+### Mounting: 2 or 3 rails per run
+
+New BOM field **Rails per Run**: 2 (standard) or 3 (high wind — mountain top, near the sea). Per run of *k*
+modules with *r* rails: rails r × ceil(k/2), mid clamps r × (k − 1), **end clamps 2 × r** (4 for 2 rails,
+6 for 3 rails), splices r × (ceil(k/2) − 1), bonding lugs r; L-feet 3 per rail. Example, 10 panels (5 + 5):
+2 rails ₱10,135.02, 3 rails ₱15,262.93 (rails 18, end clamps 12, mid clamps 24). The choice is saved with the
+quote; quotes saved before the field reopen on 2 rails.
+
+### PV DC device voltage: 400 V minimum, stepped up by string voltage
+
+Rating = first of 400 / 500 / 600 / 800 / 1000 / 1500 V DC that is ≥ the longest PV-input string × module Voc
+at the lowest temperature (PEC Art. 6.90). Module Voc, its temperature coefficient and the site minimum come
+from the plan-set design inputs (reference 600 W module 52.22 V, −0.23 %/°C, 15 °C when not entered).
+Examples: 10 panels on 6 kW (5 + 5): 267 V → **400 V**; 8 panels on 5 kW (4 + 4): 214 V → 400 V; 9 panels on
+one 4 kW input: 481 V → **500 V**. The step list after 400 V is an assumption about what can be bought — confirm
+locally available ratings. No price change (one DC breaker / SPD price in the list).
+
+### Conductor, breaking-capacity and grounding selection (was "TBS / by the EE")
+
+**Source tables** (copper), transcribed from **PEC 2009 Part 1** as published on the Filipino Engineer wiki
+(Articles 2.50 and 3.10), read 2026-12-15, two independent fetches agreeing: Table 3.10.1.16 ampacity
+(60/75/90 °C, ≤ 3 current-carrying conductors, 30 °C), its ambient correction factors, Table 3.10.1.15(b)(2)(a)
+grouping adjustment, Table 2.50.6.13 equipment grounding conductor, Table 2.50.3.17 grounding electrode
+conductor and 2.50.3.17(a) (rod connection need not exceed 14 mm² Cu). **This is an unofficial transcription
+of the 2009 edition — verify against the printed edition adopted by the building official (PEC 2017).** Rows
+that looked irregular (175 and 375 mm² ampacity; EGC above 3000 A) are left out. The 2.40.1.4(d) small-conductor
+limits (2.0 mm² 15 A, 3.5 mm² 20 A, 5.5 mm² 30 A) were not in the page read; they are applied because they can
+only make a conductor larger.
+
+**Conductor rule** (`FDGElec.sizeConductor`): copper THHN/THWN-2 (90 °C), terminals 75 °C. Smallest table size
+whose 75 °C ampacity ≥ OCPD and whose 90 °C ampacity × ambient factor × grouping factor ≥ OCPD, not below the
+voltage-drop minimum; above 150 mm², 2–4 parallel sets (≥ 50 mm² each, own raceway). Sizing on the OCPD keeps
+every conductor protected by its breaker. An entered size is checked against the selection (PASS / REVIEW)
+instead of being replaced; the BOM's 6 mm² PV wire passes where 5.5 mm² is required.
+
+**Conditions** (new design inputs, all marked *assumed* until confirmed): ambient roof/outdoor 45 °C, indoor
+35 °C; PV strings share one raceway (2 conductors per string count towards grouping).
+
+**Breaking capacity** (`FDGElec.faultKa`, `kaRating`): available fault current from the utility transformer,
+I = V / |Z| (1Ø) or V / (√3·|Z|) (3Ø), Ztr = V² / S × %Z, |Z| = √(Ztr² + Rcable²) — the transformer is taken
+as pure reactance, which never overstates the impedance, so the current is not underestimated. CB-GRID on the
+transformer alone; MDP and inverter AC devices after the W4 run. Battery DC: short-circuit current per string ×
+strings. PV DC: fault limited to 1.25 × Isc per input → minimum 6 kA DC. Rating = next of 6/10/15/18/25/35/50/
+65/85/100 kA. Defaults *assumed*: transformer 50 kVA, 2 % Z; battery 6 kA per string — **confirm with the
+utility and the battery datasheet** (the plan set shows REVIEW until confirmed).
+
+**Grounding:** EGC per circuit from Table 2.50.6.13 on its OCPD (not larger than the circuit conductor);
+GEC from Table 2.50.3.17 on the service conductor (W4, or W3 off-grid), capped at 14 mm² for the rod
+connection. BOM 14 mm² bare Cu is checked against both.
+
+**Where it shows:** E-4 protective device schedule (new BREAK kA column), conductor schedule (CORR., selected
+CONDUCTOR, EGC, G1 bonding and G2 GEC rows), design checks; E-0 and SLD notes; SLD document PV DC voltage.
+The BOM line items and prices are unchanged by the conductor selection.
+
+**Worked results (default inputs, hybrid 1Ø 230 V, 12 kW, 2 batteries, 50 kVA / 2 % Z):** PV string 25 A →
+5.5 mm² (8 strings in one raceway → 8.0 mm², 6 mm² PV wire then REVIEW); battery 300 A → 2 × 60 mm²; inverter
+AC / utility / ATS → MDP 75 A → 22 mm², EGC 8.0 mm²; fault 10.9 kA at the service → CB-GRID 15 kA, 6.5 kA at
+the MDP → AC breakers 10 kA; battery 12 kA → 15 kA DC; GEC 8.0 mm² (BOM 14 mm² PASS).
+
+### Verification (2026-12-15)
+
+| Check | Result |
+|---|---|
+| Parity script (design, qty, mounting incl. 3 rails, run priority, layout runs) | 0 mismatches |
+| PV DC voltage: 7 inverter sizes × 8 panel counts × 3 modules, re-stated | 0 mismatches |
+| Conductor selection: 14 OCPD × 5 ambients × 5 groupings × 3 VD minima, brute force vs table | 0 mismatches; hand spot checks 25 A → 5.5, 75 A → 22, 400 A → 2 × 100 mm² |
+| EGC (9) / GEC (6) lookups; fault current 3 hand calculations; kA rounding | 0 mismatches |
+| App: 2 vs 3 rails, old quote reopened with 3 rails selected | 3-rail quantities as above; old quote back to 1 run, 2 rails, ₱8,595.01 |
+| Plan-set PDF, 7 variants | 6 pages, A3, 0 bad/NaN coordinates, off-sheet text count unchanged |
+| `tests/pricing.test.mjs` / `android/tests/run-update-tests.mjs` | 22 / 22, 31 / 31 |
+| Document regressions (`run.mjs`) | quote 6, job order 3, SLD 5, turnover 7, portfolio 3 pages; no clipping or overlaps |
+
+**Not verified:** the transcribed tables against the printed PEC (and the 2017 edition); transformer and battery
+fault data for any real site; locally available DC voltage steps above 400 V; conductor short-circuit
+withstand; review by a licensed electrical engineer; APK / over-the-air update (not rebuilt or published).
+
+---
+
+## Work package 5 — 400 / 1000 V PV DC only, balanced MPPT strings, isometric sheet S-2 (2026-12-15)
+
+`resources/fdg-elec.js` v1.4.0, `resources/fdg-plan-set.js` v1.3.0, `index.html`. Founder decisions 2026-12-15.
+Supersedes the 400/500/600/800/1000/1500 V step list of work package 4.
+
+### PV DC devices: 400 V DC or 1000 V DC only
+
+FDG stocks only these two classes. Rating = **400 V DC** while the longest PV-input string's Voc at the lowest
+temperature is ≤ 400 V, otherwise **1000 V DC** (PEC Art. 6.90). With the reference module (52.22 V, −0.23 %/°C,
+15 °C → 53.42 V per module): **up to 7 modules per string → 400 V; 8 or more → 1000 V** (8 × 53.42 = 427 V).
+Strings longer than 1000 V Voc cold are not possible on these devices and fail the E-2 voltage check.
+
+### Panels balanced over the available MPPT inputs
+
+Panels are spread over the MPPT inputs (1 per 4 kW of inverter, or the entered MPPT override) so strings differ
+by at most one module. Before, the last input took the whole remainder (11 panels on 3 inputs: 3 + 3 + 5, now
+4 + 4 + 3). Same rule in `FDGElec.design`, the BOM / Job Order PV DC rating and the SLD (`readSLDConfig`).
+Quantities and prices do not change (one breaker and SPD per input, as before).
+
+### Mounting estimate follows the rails-per-run choice
+
+S-1 layout estimate (rail metres, end clamps, mid clamps) now uses 2 or 3 rails per run, same as the BOM.
+
+### New sheet S-2 — system isometric and mounting detail
+
+Original FDG drawing (no third-party sheet content reused; the founder's reference images were used only as a
+style brief: design-basis table top-left, isometric views, leader callouts).
+
+- **Design basis table:** code articles, array and runs, balanced strings, PV DC class with the string Voc that
+  decides it, PV OCPD, selected conductors, breaking kA, grounding, rails per run.
+- **View 1 — system isometric:** roof with the quoted runs (up to 8 drawn) on 2 or 3 rails, JB-1 (CB-PV + SPD-DC),
+  inverter(s), battery bank and CB-BAT, ACDB, ATS-1 (hybrid), MDP, kWh meter and utility service, earth bar,
+  G1 bonding and G2 to the ground rod; colour-coded W1–W5 / G1–G2 routes; callouts carry the ratings and sizes
+  from the same model as E-3 / E-4. Roof tilt from the Rooftop Designer when saved, else 12° illustrative.
+- **View 2 — mounting detail:** one run end on 2 or 3 rails: module, rails, L-feet, mid clamp, end clamps,
+  splice, grounding lug and bonding jumper; per-run quantity formulas next to the project BOM quantities.
+- Diagrammatic, NTS: equipment positions and conduit routes are fixed on site.
+
+### Verification (2026-12-15)
+
+| Check | Result |
+|---|---|
+| Parity script incl. new balance check (no two strings differ by more than one module) | 0 mismatches |
+| PV DC class re-stated for 400 / 1000 V | 0 mismatches; 7 modules → 400 V, 8 → 1000 V |
+| App: 11 panels on 12 kW | SLD and plan set both 4 + 4 + 3, 400 V |
+| App: 3 rails, old quote reopened | 3-rail quantities; old quote back to 1 run, 2 rails, ₱8,595.01; quote history restored |
+| Plan-set PDF, 7 variants | 7 pages, A3, 0 bad/NaN coordinates; off-sheet text 9 per sheet (frame labels, unchanged) |
+| S-2 text overlap scan, 7 variants | 0 overlapping labels |
+| `tests/pricing.test.mjs` / `android/tests/run-update-tests.mjs` / `run.mjs` | 22 / 22, 31 / 31, all documents clean |
+
+**Not verified:** isometric drawn for a real site; review by a licensed electrical engineer; APK / OTA not rebuilt.
+
+---
+
+## Work package 6 — 600 V class, A3 printing on Android, 3-rail BOM labels (2026-12-15)
+
+`resources/fdg-elec.js` v1.4.1, `resources/fdg-plan-set.js` v1.3.1, `index.html`,
+`android/src/com/fdgsolar/visayas/MainActivity.java`. Founder decisions 2026-12-15.
+
+- **PV DC classes 400 / 600 / 1000 V DC** (supersedes the 400 / 1000 V rule of work package 5): lowest class
+  ≥ the longest string's Voc at the lowest temperature. Reference module (53.42 V per module cold): up to
+  7 modules → 400 V, 8–11 → 600 V, 12 or more → 1000 V.
+- **Plan set prints A3 landscape on Android.** The app forced every print to A4. The plan set now carries
+  `<meta name="fdg-print-size" content="A3L">`; the injected print shim calls the new `FDGAndroid.printAs`,
+  which prints ISO A3 landscape with no margins. All other documents stay A4. Desktop browsers already used the
+  plan set's `@page { size: 420mm 297mm }`. **Needs a new APK** (native code): until then the Android print
+  dialog would open on A4, so on those older app builds the plan set's print button instead writes an
+  **A3 PDF file in the page** (each sheet rendered at 200 dpi onto an A3 landscape page, saved to
+  Downloads/FDG Solar). That part is web code, so it reaches installed phones by the over-the-air update.
+  A "⬇ A3 PDF file" button gives the same file on any device.
+- **3 rails: every mounting part scales**, and the BOM / Job Order labels now say so: rails rr × ⌈k/2⌉,
+  L-feet 3 per rail, mid clamps rr per module gap, end clamps 2 per rail, splices rr per rail joint, grounding
+  lugs 1 per rail. One run of 7: 2 rails → 8 / 24 / 12 / 4 / 6 / 2; 3 rails → 12 / 36 / 18 / 6 / 9 / 3
+  (rails / L-feet / mid / end / splices / lugs). 10 panels (5 + 5): ₱10,135.02 → ₱15,262.93.
+
+**Verification:** parity 0 mismatches (incl. 3-rail hand check of every part and the 400 / 600 / 1000 V steps);
+pricing 22 / 22; Android update tests 31 / 31; `javac` compiles `MainActivity.java` against android-35;
+print-shim routing checked in a page (plan set → `printAs("A3L")`, other pages → `print()`); in-page A3 PDF on an
+old-shell bridge: valid PDF 1.4, 7 pages, MediaBox 1190.55 × 841.89 pt (A3), xref offsets checked, 4.9 MB, 3.4 s; plan-set PDF
+7 variants, 7 A3 pages; documents clean. **Not verified:** A3 printing on a physical Android device (APK not
+rebuilt).

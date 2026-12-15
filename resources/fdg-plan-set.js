@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════
-   FDG Solar Visayas — Electrical Plan Set (A3)                 v1.0.0
+   FDG Solar Visayas — Electrical Plan Set (A3)                 v1.3.1
 
    Six A3-landscape sheets built from ONE source: the live quotation/BOM
    (readSLDConfig + FDGElec), the Rooftop Designer layout and the design
@@ -35,12 +35,14 @@
 
   /* ── design inputs (persisted on this device) ───────────────── */
   var DEFAULTS = {
-    module: { model: '600 W class — reference values (LONGi Hi-MO 7 LR7-72HGD-600M)', voc: 52.22, vmp: 44.12, isc: 13.60, imp: '', bVoc: -0.23, gVmp: -0.28, confirmed: false },
+    module: { model: '600 W class — reference values (LONGi Hi-MO 7 LR7-72HGD-600M)', voc: 52.22, vmp: 44.12, isc: 13.60, imp: '', bVoc: -0.23, gVmp: -0.28, maxFuse: '', confirmed: false },
     inverter: { model: '', vdcMax: '', mpptMin: '', mpptMax: '', iscMax: '', confirmed: false },
     site: { tMin: 15, tCellMax: 70, confirmed: false },
     runs: { pv: 25, bat: 3, inv: 10, grid: 15, mdp: 3, measured: false },
     vd: { dc: 3, ac: 3 },
     sizes: { pv: 6, bat: '', inv: '', grid: '', mdp: '' },
+    cond: { ambRoof: 45, ambIn: 35, pvShared: true, confirmed: false },
+    fault: { kva: 50, z: 2.0, batKa: 6, confirmed: false },
     project: { address: '', preparedBy: 'FDG Solar Visayas Engineering', checkedBy: '' }
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -137,8 +139,11 @@
     c.refNo = opts.refNo || ((typeof currentQuoteRef !== 'undefined' && currentQuoteRef) ? currentQuoteRef : 'DRAFT');
     c.sInvKwN = +c.sInvKw || 0;
     var mpptOv = opts.mpptOverride != null ? opts.mpptOverride : (parseInt((doc && doc.getElementById('sys-mppt-override') || {}).value) || 0);
-    var E = FDGElec.design({ sInvKw: c.sInvKwN, invQty: c.invQ, panels: c.panels, phase: c.phase, V_AC: c.V_AC, V_DC_BAT: c.V_DC_BAT, batQ: c.batQ, mpptOverride: mpptOv });
+    var E = FDGElec.design({ sInvKw: c.sInvKwN, invQty: c.invQ, panels: c.panels, phase: c.phase, V_AC: c.V_AC, V_DC_BAT: c.V_DC_BAT, batQ: c.batQ, mpptOverride: mpptOv,
+      vocColdModule: FDGElec.vocColdPerModule(inp.module.voc, inp.module.bVoc, inp.site.tMin) });
     var sets = (c.panelsByMppt && c.panelsByMppt.length) ? c.panelsByMppt : E.panelsPerSet;
+    // PV DC device voltage on the strings actually drawn (same as E.panelsPerSet in the app)
+    if (sets.length) { E.stringVocCold = Math.max.apply(null, sets) * E.vocColdModule; E.vdcPvRating = FDGElec.PV_DC_V_STEPS.filter(function (v) { return v >= E.stringVocCold - 1e-9; })[0] || FDGElec.PV_DC_V_STEPS[FDGElec.PV_DC_V_STEPS.length - 1]; }
 
     var mod = Object.assign({}, inp.module);
     mod.impDerived = false;
@@ -149,30 +154,77 @@
     var acSys = c.phase === 3 ? 'ac3' : 'ac1';
     var acComb = E.acA * c.invQ;
     var circuits = [];
-    function addC(o) { o.vd = FDGElec.vdrop({ I: o.I, L: o.L, V: o.V, A: o.A, sys: o.sys, limitPct: o.lim }); circuits.push(o); }
+    // Conductor selection (FDGElec.sizeConductor, PEC tables): OCPD of the circuit, ambient, conductors in the raceway,
+    // voltage-drop minimum. An entered size is checked against the selection instead of replacing it.
+    var cond = inp.cond, ccAc = c.phase === 3 ? 3 : 2;
+    function addC(o) {
+      o.vd0 = FDGElec.vdrop({ I: o.I, L: o.L, V: o.V, A: null, sys: o.sys, limitPct: o.lim });
+      o.sel = FDGElec.sizeConductor({ ocpd: o.ocpd, iReq: o.iReq, ambient: o.amb, ccc: o.ccc, vdMin: o.vd0.aMin });
+      o.Asel = o.sel.size != null ? o.sel.size * (o.sel.sets || 1) : null;
+      o.useA = o.A || o.Asel;
+      o.vd = FDGElec.vdrop({ I: o.I, L: o.L, V: o.V, A: o.useA, sys: o.sys, limitPct: o.lim });
+      o.ampOk = o.Asel != null && (!o.A || o.A >= o.Asel - 1e-9);
+      o.egc = FDGElec.egcSize(o.ocpd, o.A || o.sel.size);
+      o.status = !o.ampOk ? 'review' : o.vd.status;
+      circuits.push(o);
+    }
     var pvA = FDGElec.num(inp.sizes.pv);
     strings.forEach(function (s, i) {
       addC({ tag: 'W1.' + (i + 1), from: 'PV string S' + (i + 1), to: 'JB-1 → INV-1 PV input ' + (i + 1), sys: 'dc', sysL: 'DC',
         V: s.vmpStc, I: FDGElec.num(mod.imp) || 0, iReq: s.iReq, L: +inp.runs.pv, A: pvA, lim: +inp.vd.dc,
+        ocpd: E.dcPvBr, amb: cond.ambRoof, ccc: cond.pvShared ? 2 * strings.length : 2,
         cable: pvA ? '2 × ' + pvA + ' mm² PV wire' : 'TBS', src: (pvA === 6 ? 'BOM: PV Wire 6 mm²' : (pvA ? 'entered' : '')) });
     });
     if (c.batQ > 0) addC({ tag: 'W2', from: 'Battery bank' + (E.needBusbar ? ' busbar' : ''), to: 'CB-BAT → INV-1 battery port', sys: 'dc', sysL: 'DC',
-      V: c.V_DC_BAT, I: E.dcBatA, iReq: E.dcBatA * 1.25, L: +inp.runs.bat, A: FDGElec.num(inp.sizes.bat), lim: +inp.vd.dc });
+      V: c.V_DC_BAT, I: E.dcBatA, iReq: E.dcBatA * 1.25, L: +inp.runs.bat, A: FDGElec.num(inp.sizes.bat), lim: +inp.vd.dc,
+      ocpd: E.dcBatMain, amb: cond.ambIn, ccc: 2 });
     var invOutTo = hyb ? 'ATS-1 normal (N)' : 'MDP';
     addC({ tag: 'W3', from: 'INV-1 AC ' + (hyb ? 'load' : 'output') + (c.invQ > 1 ? ' (combined, ' + c.invQ + ' units)' : ''), to: invOutTo, sys: acSys, sysL: c.phase === 3 ? 'AC 3Ø' : 'AC 1Ø',
-      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.inv, A: FDGElec.num(inp.sizes.inv), lim: +inp.vd.ac });
+      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.inv, A: FDGElec.num(inp.sizes.inv), lim: +inp.vd.ac,
+      ocpd: c.invQ > 1 ? E.mainAcBr : E.acBr, amb: cond.ambIn, ccc: ccAc });
     if (!off) addC({ tag: 'W4', from: 'Utility service (CB-GRID)', to: hyb ? 'ATS-1 reserve (R) + INV-1 AC line' : 'MDP', sys: acSys, sysL: c.phase === 3 ? 'AC 3Ø' : 'AC 1Ø',
-      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.grid, A: FDGElec.num(inp.sizes.grid), lim: +inp.vd.ac });
+      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.grid, A: FDGElec.num(inp.sizes.grid), lim: +inp.vd.ac,
+      ocpd: E.gridIso, amb: cond.ambIn, ccc: ccAc });
     if (hyb) addC({ tag: 'W5', from: 'ATS-1 output', to: 'MDP', sys: acSys, sysL: c.phase === 3 ? 'AC 3Ø' : 'AC 1Ø',
-      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.mdp, A: FDGElec.num(inp.sizes.mdp), lim: +inp.vd.ac });
-    circuits.forEach(function (k) { if (!k.cable) k.cable = k.A ? k.A + ' mm² Cu' : 'TBS'; });
+      V: c.V_AC, I: acComb, iReq: acComb * 1.25, L: +inp.runs.mdp, A: FDGElec.num(inp.sizes.mdp), lim: +inp.vd.ac,
+      ocpd: E.gridIso, amb: cond.ambIn, ccc: ccAc });
+    circuits.forEach(function (k) {
+      if (k.A) { if (!k.cable) k.cable = k.A + ' mm² Cu (entered)'; }
+      else if (k.sel.size != null) k.cable = (k.sel.sets > 1 ? k.sel.sets + ' sets × ' : '') + k.sel.size + ' mm² Cu THHN/THWN-2';
+      else k.cable = 'TBS — above table';
+    });
+    var cOf = function (tag) { for (var i = 0; i < circuits.length; i++) if (circuits[i].tag === tag) return circuits[i]; return null; };
+
+    // available fault current and breaking capacity (FDGElec.faultKa / kaRating)
+    var fi = inp.fault, w4 = cOf('W4'), fault = { confirmed: !!fi.confirmed, kva: fi.kva, z: fi.z };
+    fault.gridKa = off ? null : FDGElec.faultKa({ kva: fi.kva, zPct: fi.z, V: c.V_AC, phase: c.phase });
+    fault.mdpKa = off ? null : FDGElec.faultKa({ kva: fi.kva, zPct: fi.z, V: c.V_AC, phase: c.phase, runs: w4 ? [{ L: w4.L, A: w4.useA }] : [] });
+    fault.acSel = off ? FDGElec.KA_STD[0] : FDGElec.kaRating(fault.mdpKa);
+    fault.gridSel = off ? null : FDGElec.kaRating(fault.gridKa);
+    fault.batKa = c.batQ > 0 && FDGElec.num(fi.batKa) != null ? FDGElec.num(fi.batKa) * c.batQ : null;
+    fault.batSel = fault.batKa != null ? FDGElec.kaRating(fault.batKa) : null;
+    fault.pvKa = (FDGElec.num(mod.isc) || E.pvIscA) * 1.25 / 1000;     // one string per PV input: fault limited to 1.25 × Isc
+    fault.pvSel = FDGElec.KA_STD[0];
+
+    // grounding: equipment grounding (Table 2.50.6.13) and grounding electrode conductor (Table 2.50.3.17, rod ≤ 14 mm²)
+    var svc = off ? cOf('W3') : w4;
+    var grd = { svcA: svc ? svc.useA : null, pvEgc: FDGElec.egcSize(E.dcPvBr, null), bomCu: 14 };
+    grd.gec = FDGElec.gecSize(grd.svcA, true);
+    grd.egcMax = circuits.reduce(function (t, k) { return k.egc != null && k.egc > t ? k.egc : t; }, 0);
 
     var roof = opts.roof !== undefined ? opts.roof : ((typeof window !== 'undefined' && window.FDGRoof && window.FDGRoof.layout) ? safe(function () { return window.FDGRoof.layout(); }) : null);
-    var lay = roofAnalysis(roof, sets);
-    var mount = FDGElec.mounting(c.panels);
+    var railField = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('sys-rail-rows') : null;
+    var rrSel = +(opts.railsPerRun || (railField ? railField.value : 2)) === 3 ? 3 : 2;
+    var lay = roofAnalysis(roof, sets, rrSel);
+    // same run basis as the quotation BOM (entered runs → roof layout → estimate)
+    var runField = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('sys-mount-runs') : null;
+    var mr = opts.mountRuns !== undefined ? opts.mountRuns
+      : FDGElec.mountRuns(c.panels, { override: runField ? runField.value : '', layoutRuns: lay.has ? lay.segList : null });
+    var mount = FDGElec.mounting(c.panels, mr.runs, rrSel);
+    mount.source = mr.source; mount.note = mr.note;
     var bom = opts.bom !== undefined ? opts.bom : ((typeof getBOMSystemState === 'function') ? safe(getBOMSystemState) : null);
 
-    var m = { c: c, E: E, inp: inp, mod: mod, sets: sets, strings: strings, circuits: circuits, roof: roof, lay: lay, mount: mount, bom: bom,
+    var m = { c: c, E: E, inp: inp, mod: mod, sets: sets, strings: strings, circuits: circuits, fault: fault, grd: grd, roof: roof, lay: lay, mount: mount, bom: bom,
       hyb: hyb, gt: gt, off: off, acComb: acComb };
     m.checks = designChecks(m);
     m.counts = { pass: 0, review: 0, input: 0 };
@@ -183,32 +235,10 @@
   function safe(fn) { try { return fn(); } catch (e) { return null; } }
 
   /* roof layout → string assignment, rows/segments for mounting estimate */
-  function roofAnalysis(roof, sets) {
+  function roofAnalysis(roof, sets, rr) {
+    rr = rr === 3 ? 3 : 2;
     if (!roof || !roof.panels || !roof.panels.length) return { has: false, n: 0, rows: 0, segs: 0, segList: [], railM: 0, endClamps: 0, midClamps: 0, assign: [], multiFace: [] };
-    var planeIdx = {}; roof.planes.forEach(function (p, i) { planeIdx[p.id] = i; });
-    var ps = roof.panels.map(function (p, i) {
-      var a = p.a || 0, u = p.x * Math.cos(a) + p.y * Math.sin(a), v = -p.x * Math.sin(a) + p.y * Math.cos(a);
-      return { i: i, p: p, pi: planeIdx[p.pl] != null ? planeIdx[p.pl] : 999, u: u, v: v };
-    });
-    // rows per plane: cluster on v
-    var rows = [], segs = 0, segLen = 0, segList = [];
-    var byPlane = {};
-    ps.forEach(function (q) { (byPlane[q.pi] = byPlane[q.pi] || []).push(q); });
-    Object.keys(byPlane).sort(function (a, b) { return a - b; }).forEach(function (k) {
-      var list = byPlane[k].sort(function (a, b) { return b.v - a.v; }), cur = null;
-      list.forEach(function (q) {
-        if (!cur || Math.abs(cur.v - q.v) > q.p.dv * 0.5) { cur = { v: q.v, items: [], pi: q.pi }; rows.push(cur); }
-        cur.items.push(q);
-      });
-    });
-    rows.forEach(function (r) {
-      r.items.sort(function (a, b) { return a.u - b.u; });
-      var start = 0;
-      for (var i = 1; i <= r.items.length; i++) {
-        var gap = i < r.items.length ? (r.items[i].u - r.items[i - 1].u) : Infinity;
-        if (gap > r.items[i - 1].p.du * 1.5) { var cnt = i - start; segs++; segLen += cnt * r.items[start].p.du; segList.push(cnt); start = i; }
-      }
-    });
+    var LR = FDGElec.layoutRows(roof), rows = LR.rows, segList = LR.segList, segLen = LR.segLen, segs = segList.length;
     // proposed stringing: row order (top→bottom per plane), left→right
     var order = []; rows.forEach(function (r) { r.items.forEach(function (q) { order.push(q); }); });
     var assign = new Array(roof.panels.length), si = 0, used = 0, spans = {};
@@ -217,8 +247,8 @@
       if (si < sets.length) { assign[q.i] = { s: si, k: used + 1 }; used++; (spans[si] = spans[si] || {})[q.pi] = 1; }
     });
     var multiFace = Object.keys(spans).filter(function (s) { return Object.keys(spans[s]).length > 1; }).map(function (s) { return +s; });
-    return { has: true, n: roof.panels.length, rows: rows.length, segs: segs, segList: segList, railM: segLen * 2, endClamps: segs * 4,
-      midClamps: segList.reduce(function (t, k) { return t + 2 * Math.max(0, k - 1); }, 0), assign: assign, multiFace: multiFace };
+    return { has: true, n: roof.panels.length, rows: rows.length, segs: segs, segList: segList, railM: segLen * rr, endClamps: segs * 2 * rr, railsPerRun: rr,
+      midClamps: segList.reduce(function (t, k) { return t + rr * Math.max(0, k - 1); }, 0), assign: assign, multiFace: multiFace };
   }
 
   /* ── design checks (one list for E-0 summary and E-4) ───────── */
@@ -235,10 +265,13 @@
     Object.keys(labels).forEach(function (id) { var L = labels[id]; add('Strings', L.label + (L.bad.length ? ' — fails: ' + L.bad.join(', ') : ''), m.strings.length ? L.worst : 'input', 'E-2'); });
     // conductors
     m.circuits.forEach(function (k) {
-      if (!k.A) add('Conductors', k.tag + ' ' + k.from + ': size to be selected — required ampacity ≥ ' + f(k.iReq, 1) + ' A; ≥ ' + f(k.vd.aStd, 1) + ' mm² for ' + f(k.lim, 1) + ' % voltage drop', 'input', 'E-4');
-      else add('Conductors', k.tag + ' voltage drop ' + f(k.vd.pct, 2) + ' % (limit ' + f(k.lim, 1) + ' %) on ' + k.A + ' mm²', k.vd.status, 'E-4');
+      var sl = k.sel, selTxt = sl.size != null ? (sl.sets > 1 ? sl.sets + ' × ' : '') + sl.size + ' mm²' : 'above table';
+      add('Conductors', k.tag + ' ' + k.from + ': ' + (sl.size != null ? 'needs ' + selTxt + ' by ' + sl.by + ' (OCPD ' + f(k.ocpd, 0) + ' A; 75 °C ' + f(sl.a75, 0) + ' A; 90 °C corrected ' + f(sl.aCorr, 1) + ' A)' : 'no single or 2–4 parallel size ≤ 150 mm² in the table — EE to select')
+        + (k.A ? '; entered ' + k.A + ' mm²' + (k.ampOk ? '' : ' is smaller') : '; selected'), k.ampOk ? 'pass' : 'review', 'E-4');
+      add('Conductors', k.tag + ' voltage drop ' + f(k.vd.pct, 2) + ' % (limit ' + f(k.lim, 1) + ' %) on ' + f(k.useA, 1) + ' mm²', k.useA ? k.vd.status : 'input', 'E-4');
     });
-    add('Conductors', 'Conductor ampacity with temperature and grouping correction, and short-circuit withstand — electrical engineer to verify against PEC Article 3.10', 'review', 'E-4');
+    add('Conductors', 'Conductor conditions ' + (inp.cond.confirmed ? 'confirmed' : 'assumed') + ': ambient roof ' + inp.cond.ambRoof + ' °C, indoor ' + inp.cond.ambIn + ' °C; PV strings ' + (inp.cond.pvShared ? 'share one raceway' : 'in separate raceways') + '; THHN/THWN-2 90 °C, terminals 75 °C', inp.cond.confirmed ? 'pass' : 'review', 'E-4');
+    add('Conductors', 'Tables used: ' + FDGElec.PEC_SOURCE, 'review', 'E-4');
     add('Conductors', inp.runs.measured ? 'Cable run lengths measured on site' : 'Cable run lengths are assumed (PV ' + inp.runs.pv + ' m, battery ' + inp.runs.bat + ' m, inverter ' + inp.runs.inv + ' m, utility ' + inp.runs.grid + ' m) — measure on site', inp.runs.measured ? 'pass' : 'review', 'E-4');
     // DC/AC and inverter PV limit
     var acKw = c.sInvKwN * c.invQ, ratio = acKw > 0 ? c.pvKwp / acKw : null;
@@ -250,16 +283,28 @@
     if (m.off) add('BOM', 'Anti-islanding relay is quoted on an off-grid system — confirm it is needed or remove it from the BOM', 'review', 'E-4');
     var usedAc = m.hyb ? 4 : (m.gt ? 1 : 2);
     if (usedAc < 4) add('BOM', '4 AC breakers per inverter are quoted; this topology uses ' + usedAc + ' — ' + (4 - usedAc) + ' spare per inverter', 'review', 'E-4');
-    add('Protection', 'Breaker breaking capacity (kA) vs available fault current, and DC rating of battery and PV breakers — electrical engineer to confirm', 'review', 'E-4');
+    // PV DC protection (PEC Art. 6.90 / 2.40): OCPD ≥ 1.25 × 1.25 × Isc, ≤ module max series fuse; voltage ≥ max PV voltage
+    var iscM = FDGElec.num(inp.module.isc), fuse = FDGElec.num(inp.module.maxFuse);
+    if (iscM != null) add('Protection', 'PV breaker ' + m.E.dcPvBr + ' A vs required ≥ ' + f(iscM * 1.5625, 1) + ' A (module Isc ' + f(iscM, 2) + ' A × 1.25 × 1.25)', m.E.dcPvBr >= iscM * 1.5625 - 1e-9 ? 'pass' : 'review', 'E-4');
+    add('Protection', fuse != null ? 'PV breaker ' + m.E.dcPvBr + ' A vs module maximum series fuse rating ' + f(fuse, 0) + ' A' : 'Module maximum series fuse rating not entered — the PV breaker (' + m.E.dcPvBr + ' A) must not exceed it', fuse != null ? (m.E.dcPvBr <= fuse ? 'pass' : 'review') : 'input', 'E-4');
+    var vocMax = m.strings.reduce(function (t, k) { return k.vocCold != null && k.vocCold > t ? k.vocCold : t; }, 0);
+    add('Protection', vocMax > 0 ? 'PV DC devices rated ' + m.E.vdcPvRating + ' V DC vs highest string Voc at lowest temperature ' + f(vocMax, 0) + ' V' : 'PV DC device voltage rating (' + m.E.vdcPvRating + ' V DC) not checked — string Voc at lowest temperature not available', vocMax > 0 ? (vocMax <= m.E.vdcPvRating ? 'pass' : 'review') : 'input', 'E-2');
+    var F = m.fault;
+    if (!m.off) add('Protection', 'Available fault current: ' + f(F.gridKa, 1) + ' kA at the service, ' + f(F.mdpKa, 1) + ' kA at the MDP (transformer ' + F.kva + ' kVA, ' + F.z + ' % Z — ' + (F.confirmed ? 'confirmed' : 'assumed, confirm with the utility') + ')', F.gridKa == null ? 'input' : (F.confirmed ? 'pass' : 'review'), 'E-4');
+    add('Protection', 'Breaking capacity selected: AC ' + f(F.acSel, 0) + ' kA' + (m.off ? ' (inverter-limited)' : '') + (F.gridSel ? ', CB-GRID ' + F.gridSel + ' kA' : '') + (c.batQ > 0 ? ', battery DC ' + (F.batSel ? F.batSel + ' kA (' + f(F.batKa, 1) + ' kA from ' + c.batQ + ' string' + (c.batQ > 1 ? 's' : '') + ')' : 'INPUT') : '') + ', PV DC ' + F.pvSel + ' kA (PV fault ≈ ' + f(F.pvKa * 1000, 1) + ' A)', (F.acSel && (!c.batQ || F.batSel)) ? (F.confirmed ? 'pass' : 'review') : 'input', 'E-4');
+    if (c.batQ > 0) add('Protection', 'Battery short-circuit current ' + (F.confirmed ? '' : 'assumed ') + m.inp.fault.batKa + ' kA per string — confirm from the battery datasheet', F.confirmed ? 'pass' : 'review', 'E-4');
+    var G = m.grd;
+    add('Grounding', 'Grounding electrode conductor ≥ ' + f(G.gec, 1) + ' mm² Cu (Table 2.50.3.17 on ' + f(G.svcA, 1) + ' mm² service conductor; rod connection ≤ 14 mm², 2.50.3.17(a)); BOM ' + G.bomCu + ' mm² bare Cu', G.gec != null && G.bomCu >= G.gec ? 'pass' : 'review', 'E-4');
+    add('Grounding', 'Equipment grounding conductors per Table 2.50.6.13 on each circuit OCPD (largest ' + f(G.egcMax, 1) + ' mm²; PV array ' + f(G.pvEgc, 1) + ' mm²) — EGC column, E-4', 'pass', 'E-4');
     // roof / mounting
     var L = m.lay;
-    if (!L.has) add('Layout', 'No Rooftop Designer layout saved — S-1 shows no array layout and mounting is not checked against a layout', 'input', 'S-1');
+    if (!L.has) add('Layout', 'No Rooftop Designer layout saved — S-1 shows no array layout; mounting is counted on ' + m.mount.runCount + ' run(s) (' + m.mount.note + ')', m.mount.source === 'entered' ? 'review' : 'input', 'S-1');
     else {
       add('Layout', 'Roof layout ' + L.n + ' panels vs quotation ' + c.panels + ' panels', L.n === c.panels ? 'pass' : 'review', 'S-1');
       if (L.multiFace.length) add('Layout', 'Proposed string(s) ' + L.multiFace.map(function (s) { return 'S' + (s + 1); }).join(', ') + ' span more than one roof face — check orientation mismatch', 'review', 'S-1');
-      add('Mounting', 'End clamps: layout needs ' + L.endClamps + ' (' + L.segs + ' continuous runs × 4); quoted ' + m.mount.endClamps, L.endClamps <= m.mount.endClamps ? 'pass' : 'review', 'S-1');
+      add('Mounting', 'End clamps: layout needs ' + L.endClamps + ' (' + L.segs + ' continuous runs × ' + (2 * L.railsPerRun) + '); quoted ' + m.mount.endClamps + ' (' + m.mount.note + ')', L.endClamps <= m.mount.endClamps ? 'pass' : 'review', 'S-1');
       add('Mounting', 'Mid clamps: layout needs ' + L.midClamps + '; quoted ' + m.mount.midClamps, L.midClamps <= m.mount.midClamps ? 'pass' : 'review', 'S-1');
-      add('Mounting', 'Rail: layout needs about ' + f(L.railM, 1) + ' m (2 rails per run, before cutting waste); quoted ' + m.mount.rails + ' × ' + m.mount.railLenM + ' m = ' + f(m.mount.rails * m.mount.railLenM, 1) + ' m', L.railM <= m.mount.rails * m.mount.railLenM ? 'pass' : 'review', 'S-1');
+      add('Mounting', 'Rail: layout needs about ' + f(L.railM, 1) + ' m (' + L.railsPerRun + ' rails per run, before cutting waste); quoted ' + m.mount.rails + ' × ' + m.mount.railLenM + ' m = ' + f(m.mount.rails * m.mount.railLenM, 1) + ' m', L.railM <= m.mount.rails * m.mount.railLenM ? 'pass' : 'review', 'S-1');
     }
     add('Approval', 'Design reviewed, signed and sealed by a licensed electrical engineer', 'review', 'All');
     return out;
@@ -420,7 +465,7 @@
     ['AC SYSTEM AND INTERCONNECTION', [
       'Interconnection with the utility shall follow the distribution utility\'s requirements, including the net-metering application where applicable. Utility metering is by the utility.',
       'The inverter shall stop energizing the utility on loss of utility supply (anti-islanding).',
-      'Breaking capacity (kA) of every protective device shall be not less than the available fault current at its point of installation — electrical engineer to confirm.',
+      'Breaking capacity (kA) of every protective device shall be not less than the available fault current at its point of installation. Selected ratings and the fault-current basis are on E-4; the utility transformer data and the battery short-circuit current shall be confirmed.',
       'Where an ATS is used, it shall prevent paralleling of the inverter output and the utility supply.'
     ]],
     ['GROUNDING AND BONDING', [
@@ -428,7 +473,7 @@
       'Measure and record the grounding electrode resistance at commissioning.'
     ]],
     ['CONDUCTORS', [
-      'Conductors are copper. Sizes marked TBS are to be selected by the electrical engineer for ampacity (with temperature and grouping correction), voltage drop and short-circuit withstand. Voltage-drop calculations are on E-4.'
+      'Conductors are copper THHN/THWN-2 (PV strings: PV wire). Sizes on E-4 are selected for ampacity with temperature and grouping correction, overcurrent protection and voltage drop from the PEC tables; equipment grounding and grounding electrode conductors per Art. 2.50. Short-circuit withstand of conductors shall be verified by the electrical engineer.'
     ]],
     ['TESTING AND HANDOVER', [
       'Before energizing: verify polarity, measure each string\'s open-circuit voltage and short-circuit current, insulation resistance and continuity of protective conductors, and record results (IEC 62446-1 forms).',
@@ -666,10 +711,10 @@
     var ny = 238;
     s += rc(14, ny, 316, 45, { w: 0.35 }) + tx(17, ny + 4.6, 'SLD NOTES', { s: 2.3, b: 1 });
     var notes = [
-      'Breaker ratings are the quotation BOM ratings: 125 % of calculated current rounded up to the next standard size (AC at PF 0.9; PV on module Isc 14.5 A; battery on inverter kW ÷ bus voltage). Breaking capacity (kA) is to be confirmed by the electrical engineer.',
+      'Breaker ratings are the quotation BOM ratings: 125 % of calculated current rounded up to the next standard size (AC at PF 0.9; battery on inverter kW ÷ bus voltage; PV on 125 % × 125 % of module Isc 14.5 A). PV DC devices rated ' + E.vdcPvRating + ' V DC. Breaking capacities (kA) on E-4.',
       m.hyb ? 'ATS-1: normal source = inverter AC load output, reserve source = utility. Utility also feeds the inverter AC line input for charging/bypass. ATS shall not parallel the two sources.' : m.gt ? 'Grid-tie inverter output connects to the MDP through RLY-1 and stops on loss of utility (anti-islanding). Utility metering (net meter) by the utility.' : 'Off-grid system: the inverter is the only source; the generator input is a provision only.',
       'CB-GRID and the MDP are shown as existing / by others and are not in the quotation BOM — verify their ratings on site.',
-      'Conductor tags W1–W5 and grounding G1 refer to the conductor schedule on E-4. Sizes marked TBS are selected by the electrical engineer.',
+      'Conductor tags W1–W5 and grounding G1–G2 refer to the conductor schedule on E-4, where the conductor, EGC and GEC sizes are selected.',
       'Generator input and its breaker are a provision only; the generator is not included.' + (c.invQ > 1 ? ' Parallel inverters are connected per the manufacturer\'s parallel-operation instructions; CB-PAR protects the combined output.' : '')
     ];
     var yy = ny + 9.6;
@@ -681,36 +726,39 @@
   function sheetE4(m) {
     var c = m.c, E = m.E, s = sheetHead('SCHEDULES AND CALCULATIONS'), polesAC = c.phase === 3 ? '3P' : '2P', vac = c.V_AC + ' V AC', q = E.qty;
     var pr = [];
-    pr.push(['CB-PV1…' + E.dcSets, 'DC circuit breaker, PV input', 'JB-1', E.dcPvBr + ' A', '2P', E.vdcPvRating + ' V DC', String(q.dcBreakers), 'Isc 14.5 A × 1.25 → next std (BOM)']);
-    pr.push(['SPD-DC1…' + E.dcSets, 'Surge protective device DC, Type 2', 'JB-1', '—', '—', E.vdcPvRating + ' V DC', String(q.dcSpd), 'One per PV input (BOM)']);
-    if (c.batQ > 0) pr.push(['CB-BAT', 'Main battery DC breaker', 'Battery / inverter', E.dcBatMain + ' A', '2P', c.V_DC_BAT + ' V DC', String(q.batMain), f(E.dcBatA, 1) + ' A × 1.25 (BOM)']);
-    if (c.batQ > 1) pr.push(['CB-BS', 'Per-string battery DC breaker', 'Battery rack', E.perStringBr + ' A', '2P', c.V_DC_BAT + ' V DC', String(q.batPerString), f(E.perStringA, 1) + ' A × 1.25 (BOM)']);
-    if (q.busbar) pr.push(['BUS', 'DC terminal busbar pair (+/−)', 'Battery rack', E.dcBatMain + ' A', '—', c.V_DC_BAT + ' V DC', String(q.busbar), 'Parallel > 2 strings (BOM)']);
+    var F = m.fault, kaT = function (v, dc) { return v ? v + ' kA' + (dc ? ' DC' : '') : { t: 'INPUT', c: BLUE, b: 1 }; };
+    pr.push(['CB-PV1…' + E.dcSets, 'DC circuit breaker, PV input', 'JB-1', E.dcPvBr + ' A', '2P', E.vdcPvRating + ' V DC', kaT(F.pvSel, 1), String(q.dcBreakers), 'Isc 14.5 A × 1.25 × 1.25 → next std; V ≥ string Voc cold ' + f(E.stringVocCold, 0) + ' V']);
+    pr.push(['SPD-DC1…' + E.dcSets, 'Surge protective device DC, Type 2', 'JB-1', '—', '—', E.vdcPvRating + ' V DC', '—', String(q.dcSpd), 'One per PV input (BOM)']);
+    if (c.batQ > 0) pr.push(['CB-BAT', 'Main battery DC breaker', 'Battery / inverter', E.dcBatMain + ' A', '2P', c.V_DC_BAT + ' V DC', kaT(F.batSel, 1), String(q.batMain), f(E.dcBatA, 1) + ' A × 1.25; fault ' + f(F.batKa, 1) + ' kA']);
+    if (c.batQ > 1) pr.push(['CB-BS', 'Per-string battery DC breaker', 'Battery rack', E.perStringBr + ' A', '2P', c.V_DC_BAT + ' V DC', kaT(F.batSel, 1), String(q.batPerString), f(E.perStringA, 1) + ' A × 1.25; fault ' + f(F.batKa, 1) + ' kA']);
+    if (q.busbar) pr.push(['BUS', 'DC terminal busbar pair (+/−)', 'Battery rack', E.dcBatMain + ' A', '—', c.V_DC_BAT + ' V DC', kaT(F.batSel, 1), String(q.busbar), 'Parallel > 2 strings; withstand ≥ fault']);
     var acTags = m.hyb ? 'CB-MAIN, CB-LINE, CB-LOAD, CB-GEN' : m.gt ? 'CB-AC (+3 spare)' : 'CB-LOAD, CB-GEN (+2 spare)';
-    pr.push([m.hyb ? 'CB-MAIN/LINE/LOAD/GEN' : m.gt ? 'CB-AC' : 'CB-LOAD/GEN', 'AC breakers per inverter: ' + acTags, 'Inverter AC panel', E.acBr + ' A', polesAC, vac, String(q.acBreakers), f(E.acA, 1) + ' A × 1.25 (BOM: 4 per inverter)']);
-    if (q.mainAcOut) pr.push(['CB-PAR', 'Main AC out, parallel inverters combined', 'Inverter AC panel', E.mainAcBr + ' A', polesAC, vac, String(q.mainAcOut), f(E.acA * c.invQ, 1) + ' A × 1.25 (BOM)']);
-    pr.push(['SPD-AC', 'Surge protective device AC, Type 2', 'Inverter AC panel', '—', '—', vac, String(q.acSpd), 'One per inverter (BOM)']);
-    pr.push(['ATS-1', 'Automatic transfer switch' + (m.hyb ? '' : ' — quoted, not used by this topology'), m.hyb ? 'Between inverter and MDP' : '—', E.gridIso + ' A', polesAC, vac, String(q.ats), 'AC current × 1.25 × 1.1 (FDG rule); BOM line has no rating']);
-    pr.push(['RLY-1', 'Anti-islanding relay, V/f monitoring' + (m.off ? ' — quoted, not used off-grid' : ''), m.gt ? 'Inverter output' : 'Utility interface', '—', polesAC, vac, String(q.relay), 'BOM']);
-    if (!m.off) pr.push(['CB-GRID', 'Utility-side main / isolator', 'Service entrance', E.gridIso + ' A', polesAC, vac, '—', 'NOT IN BOM — existing or by others; verify']);
+    pr.push([m.hyb ? 'CB-MAIN/LINE/LOAD/GEN' : m.gt ? 'CB-AC' : 'CB-LOAD/GEN', 'AC breakers per inverter: ' + acTags, 'Inverter AC panel', E.acBr + ' A', polesAC, vac, kaT(F.acSel), String(q.acBreakers), f(E.acA, 1) + ' A × 1.25; fault ' + (m.off ? 'inverter-limited' : f(F.mdpKa, 1) + ' kA')]);
+    if (q.mainAcOut) pr.push(['CB-PAR', 'Main AC out, parallel inverters combined', 'Inverter AC panel', E.mainAcBr + ' A', polesAC, vac, kaT(F.acSel), String(q.mainAcOut), f(E.acA * c.invQ, 1) + ' A × 1.25 (BOM)']);
+    pr.push(['SPD-AC', 'Surge protective device AC, Type 2', 'Inverter AC panel', '—', '—', vac, '—', String(q.acSpd), 'One per inverter (BOM)']);
+    pr.push(['ATS-1', 'Automatic transfer switch' + (m.hyb ? '' : ' — quoted, not used by this topology'), m.hyb ? 'Between inverter and MDP' : '—', E.gridIso + ' A', polesAC, vac, kaT(F.acSel), String(q.ats), 'AC current × 1.25 × 1.1 (FDG rule); withstand ≥ fault']);
+    pr.push(['RLY-1', 'Anti-islanding relay, V/f monitoring' + (m.off ? ' — quoted, not used off-grid' : ''), m.gt ? 'Inverter output' : 'Utility interface', '—', polesAC, vac, '—', String(q.relay), 'BOM']);
+    if (!m.off) pr.push(['CB-GRID', 'Utility-side main / isolator', 'Service entrance', E.gridIso + ' A', polesAC, vac, kaT(F.gridSel), '—', 'NOT IN BOM — by others; fault ' + f(F.gridKa, 1) + ' kA']);
     var y = 26;
     s += tx(14, y, 'PROTECTIVE DEVICE SCHEDULE', { s: 2.6, b: 1 });
-    var t = table(14, y + 1.8, [30, 74, 40, 18, 12, 22, 10, 110], ['TAG', 'DESCRIPTION', 'LOCATION', 'RATING', 'POLES', 'VOLTAGE', 'QTY', 'BASIS / SOURCE'], pr, { fs: 1.9, rh: 4.2, hh: 4.6, zebra: 1 });
+    var t = table(14, y + 1.8, [30, 72, 36, 18, 12, 22, 18, 10, 98], ['TAG', 'DESCRIPTION', 'LOCATION', 'RATING', 'POLES', 'VOLTAGE', 'BREAK kA', 'QTY', 'BASIS / SOURCE'], pr, { fs: 1.9, rh: 4.2, hh: 4.6, zebra: 1 });
     s += t.svg; y += t.h + 4.6;
-    s += tx(14, y, 'Breaking capacity (kA) of all devices: by the electrical engineer from the available fault current. DC devices shall be DC-rated.', { s: 1.75, c: GREY, i: 1 }); y += 6.4;
+    s += tx(14, y, fitW('BREAK kA: next standard breaking capacity ≥ available fault current. AC: transformer ' + F.kva + ' kVA, ' + F.z + ' % Z' + (F.confirmed ? '' : ' (assumed)') + ', |Z| = √(Ztr² + Rcable²). Battery: ' + m.inp.fault.batKa + ' kA per string' + (F.confirmed ? '' : ' (assumed)') + ' × strings. DC devices shall be DC-rated.', 316, 1.75), { s: 1.75, c: GREY, i: 1 }); y += 6.4;
 
     // conductor schedule
     s += tx(14, y, 'CONDUCTOR AND VOLTAGE-DROP SCHEDULE', { s: 2.6, b: 1 });
     var cr = m.circuits.map(function (k) {
-      return [{ t: k.tag, b: 1 }, k.from + ' → ' + k.to, k.sysL, f(k.V, 0), f(k.I, 1), f(k.iReq, 1), f(k.L, 0) + (m.inp.runs.measured ? '' : '*'), k.A ? k.cable : { t: 'TBS', c: BLUE, b: 1 },
-        f(k.vd.volts, 2), f(k.vd.pct, 2), f(k.lim, 1), f(k.vd.aStd, 1), { t: statusText(k.A ? k.vd.status : 'input'), c: statusColour(k.A ? k.vd.status : 'input'), b: 1 }];
+      return [{ t: k.tag, b: 1 }, k.from + ' → ' + k.to, k.sysL, f(k.V, 0), f(k.I, 1), f(k.ocpd, 0), f(k.L, 0) + (m.inp.runs.measured ? '' : '*'), f(k.sel.tcf, 2) + ' × ' + f(k.sel.adj, 2),
+        k.sel.size != null || k.A ? k.cable : { t: k.cable, c: BLUE, b: 1 }, k.egc != null ? f(k.egc, 1) + ' mm²' : '—', f(k.vd.pct, 2), f(k.lim, 1), f(k.vd0.aStd, 1), { t: statusText(k.status), c: statusColour(k.status), b: 1 }];
     });
-    cr.push([{ t: 'G1', b: 1 }, 'Equipment grounding / bonding: frames, rails, enclosures → earth bar → electrode', 'PE', '—', '—', '—', '—', 'Bare Cu #6 AWG (16 mm²) (BOM)', '—', '—', '—', '—', { t: 'REVIEW', c: AMBER, b: 1 }]);
-    t = table(14, y + 1.8, [12, 86, 14, 12, 13, 18, 12, 44, 13, 13, 12, 22, 45], ['TAG', 'FROM → TO', 'SYSTEM', 'V', 'I op (A)', 'REQ. AMP. (A)', 'L (m)', 'CONDUCTOR', 'VD (V)', 'VD (%)', 'LIMIT %', 'MIN mm² (VD)', 'STATUS'], cr, { fs: 1.85, rh: 4.2, hh: 4.6, zebra: 1 });
+    var G = m.grd, gOk = G.gec != null && G.bomCu >= G.gec;
+    cr.push([{ t: 'G1', b: 1 }, 'Equipment grounding / bonding: module frames, rails, enclosures → earth bar', 'PE', '—', '—', f(E.dcPvBr, 0), '—', '—', '14 mm² bare Cu (BOM)', f(G.pvEgc, 1) + ' mm²', '—', '—', '—', { t: 'PASS', c: GREEN, b: 1 }]);
+    cr.push([{ t: 'G2', b: 1 }, 'Grounding electrode conductor: earth bar → Cu rod 2.5 m', 'GEC', '—', '—', '—', '—', '—', '14 mm² bare Cu (BOM)', '≥ ' + f(G.gec, 1) + ' mm²', '—', '—', '—', { t: statusText(gOk ? 'pass' : 'review'), c: statusColour(gOk ? 'pass' : 'review'), b: 1 }]);
+    t = table(14, y + 1.8, [12, 94, 12, 11, 12, 12, 10, 14, 48, 18, 12, 11, 16, 34], ['TAG', 'FROM → TO', 'SYSTEM', 'V', 'I op (A)', 'OCPD (A)', 'L (m)', 'CORR.', 'CONDUCTOR', 'EGC', 'VD (%)', 'LIMIT %', 'MIN mm² VD', 'STATUS'], cr, { fs: 1.85, rh: 4.2, hh: 4.6, zebra: 1 });
     s += t.svg; y += t.h + 4;
     ['VD = k · L · I · ρ / A — k = 2 (DC and 1-phase), √3 (3-phase); ρ = ' + f(FDGElec.RHO75, 4) + ' Ω·mm²/m (copper at 75 °C); resistive approximation (reactance neglected). L = one-way length.',
-      'I op: PV = module Imp; battery = inverter kW ÷ bus V; AC = inverter kW ÷ (V · √3 if 3Ø · 0.9). Required ampacity: PV = 1.25 · 1.25 · Isc; others = 1.25 · I op — before temperature and grouping correction.',
-      'MIN mm² (VD) is the smallest standard size meeting the voltage-drop limit only. It is NOT an ampacity selection. ' + (m.inp.runs.measured ? 'Lengths measured on site.' : '* Lengths assumed — measure on site.')]
+      'Selection (Cu THHN/THWN-2, 75 °C terminals): smallest Table 3.10.1.16 size with 75 °C ampacity ≥ OCPD and 90 °C ampacity × CORR. (ambient × grouping 3.10.1.15(b)(2)(a)) ≥ OCPD, meeting the VD limit; parallel sets above 150 mm². EGC: Table 2.50.6.13. GEC: Table 2.50.3.17.',
+      'Tables transcribed from PEC 2009 Part 1 (unofficial transcription) — verify against the adopted edition. Ambient ' + (m.inp.cond.confirmed ? '' : 'assumed: ') + 'roof ' + m.inp.cond.ambRoof + ' °C, indoor ' + m.inp.cond.ambIn + ' °C. ' + (m.inp.runs.measured ? 'Lengths measured on site.' : '* Lengths assumed — measure on site.')]
       .forEach(function (l) { s += tx(14, y, fitW(l, 316, 1.75), { s: 1.75, c: GREY }); y += 2.9; });
     y += 4;
 
@@ -805,7 +853,7 @@
       ['End clamps', String(mt.endClamps), L.has ? String(L.endClamps) : '—'], ['Splice kits', String(mt.splices), '—'], ['Grounding lugs', String(mt.lugs), '—']];
     var t3 = table(x, y + 1.6, [32, 20, 32], ['ITEM', 'QUOTED (BOM)', 'LAYOUT ESTIMATE'], mrow, { fs: 1.85, rh: 4, hh: 4.4 });
     s += t3.svg; y += t3.h + 2.6;
-    var mn = L.has ? 'Layout estimate: ' + L.segs + ' continuous run(s) in ' + L.rows + ' row(s); 2 rails per run, 4 end clamps per run, 2 mid clamps between adjacent modules. Rail spacing, L-foot spacing and roof attachment per the mounting manufacturer and a structural check of the roof.' : 'No layout: quantities are the quotation BOM only.';
+    var mn = 'Quoted on ' + mt.runCount + ' run(s): ' + mt.note + '. ' + (L.has ? 'Layout estimate: ' + L.segs + ' continuous run(s) in ' + L.rows + ' row(s); ' + mt.railsPerRun + ' rails, ' + (2 * mt.railsPerRun) + ' end clamps and ' + mt.railsPerRun + ' bonding lugs per run, ' + mt.railsPerRun + ' mid clamps between adjacent modules. Rail spacing, L-foot spacing and roof attachment per the mounting manufacturer and a structural check of the roof.' : 'No layout: quantities are the quotation BOM only.');
     wrapW(mn, 84, 1.7).forEach(function (l) { s += tx(x, y + 1.2, l, { s: 1.7, c: GREY, i: 1 }); y += 2.6; });
     y += 5;
     s += tx(x, y, 'LAYOUT NOTES', { s: 2.4, b: 1 }); y += 4;
@@ -814,8 +862,239 @@
     return s;
   }
 
+
+  /* ══ S-2 SYSTEM ISOMETRIC AND MOUNTING DETAIL ═════════════════ */
+  var C30 = Math.cos(Math.PI / 6);
+  function isoRaw(p) { return [(p[0] - p[1]) * C30, (p[0] + p[1]) * 0.5 - p[2]]; }
+  // projection that fits the given 3-D points into box {x, y, w, h}
+  function isoFit(pts, box) {
+    var a = pts.map(isoRaw), mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity;
+    a.forEach(function (q) { mnX = Math.min(mnX, q[0]); mxX = Math.max(mxX, q[0]); mnY = Math.min(mnY, q[1]); mxY = Math.max(mxY, q[1]); });
+    var sc = Math.min(box.w / Math.max(1e-6, mxX - mnX), box.h / Math.max(1e-6, mxY - mnY));
+    var ox = box.x + (box.w - (mxX - mnX) * sc) / 2 - mnX * sc, oy = box.y + (box.h - (mxY - mnY) * sc) / 2 - mnY * sc;
+    var P = function (p) { var r = isoRaw(p); return [+(ox + r[0] * sc).toFixed(2), +(oy + r[1] * sc).toFixed(2)]; };
+    P.sc = sc; return P;
+  }
+  // box with its three visible faces (top, front y = max, right x = max)
+  function box3(P, x0, y0, z0, dx, dy, dz, o) {
+    o = o || {}; var x1 = x0 + dx, y1 = y0 + dy, z1 = z0 + dz, w = o.w == null ? 0.3 : o.w, c = o.c || INK;
+    return poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map(P), { fill: o.top || '#f3f4f6', c: c, w: w, op: o.op })
+      + poly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]].map(P), { fill: o.front || '#e5e7eb', c: c, w: w, op: o.op })
+      + poly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]].map(P), { fill: o.side || '#d1d5db', c: c, w: w, op: o.op });
+  }
+  function pl3(P, pts, o) { return pl(pts.map(P), o); }
+  function viewTitle(x, y, no, t, sub) {
+    return circ(x + 3.2, y - 1.2, 3.2, { w: 0.5 }) + tx(x + 3.2, y, no, { s: 2.8, b: 1, a: 'middle' }) + tx(x + 8.6, y - 0.4, t, { s: 2.8, b: 1 })
+      + ln(x + 8.6, y + 0.9, x + 8.6 + Math.min(120, t.length * 1.75), y + 0.9, { w: 0.5 }) + (sub ? tx(x + 8.6, y + 3.6, sub, { s: 1.8, c: GREY }) : '');
+  }
+  // leader callouts in two label columns; items {p:[X,Y], t, d}
+  function callouts(items, colL, colR, wl, yMin, yMax) {
+    var s = '', mid = (colL + wl + colR) / 2;
+    ['L', 'R'].forEach(function (side) {
+      var list = items.filter(function (it) { return (it.side || (it.p[0] < mid ? 'L' : 'R')) === side; }).sort(function (a, b) { return a.p[1] - b.p[1]; });
+      var lines = list.map(function (it) { return wrapW(it.d || '', wl, 1.65).slice(0, 2); });
+      var hgt = lines.map(function (l) { return 4.2 + l.length * 2.5; }), ys = [], i;
+      for (i = 0; i < list.length; i++) ys.push(Math.max(list[i].p[1], i ? ys[i - 1] + hgt[i - 1] : yMin));
+      for (i = list.length - 1; i >= 0; i--) ys[i] = Math.min(ys[i], i === list.length - 1 ? yMax - hgt[i] + 3 : ys[i + 1] - hgt[i]);
+      list.forEach(function (it, k) {
+        var y = ys[k], x0 = side === 'L' ? colL : colR, ax = side === 'L' ? colL + wl : colR;
+        s += tx(x0, y - 0.9, fitW(it.t, wl, 2), { s: 2, b: 1 }) + ln(x0, y, x0 + wl, y, { w: 0.35 });
+        lines[k].forEach(function (l, li) { s += tx(x0, y + 2.6 + li * 2.5, l, { s: 1.65, c: GREY }); });
+        s += pl([[ax, y], [ax + (side === 'L' ? 3 : -3), y], it.p], { w: 0.3 }) + '<circle cx="' + it.p[0] + '" cy="' + it.p[1] + '" r="0.7" fill="' + INK + '"/>';
+      });
+    });
+    return s;
+  }
+
+  function sheetS2(m) {
+    var c = m.c, E = m.E, mt = m.mount, rr = mt.railsPerRun === 3 ? 3 : 2, q = E.qty, F = m.fault, G = m.grd, s = '';
+    s += sheetHead('SYSTEM ISOMETRIC AND MOUNTING DETAIL', 'Isometric views, not to scale. Equipment positions and conduit routes are indicative — fix them on site with the installer and the electrical engineer.');
+    var cOf = function (tag) { for (var i = 0; i < m.circuits.length; i++) if (m.circuits[i].tag === tag) return m.circuits[i]; return null; };
+    var w1 = m.circuits.filter(function (k) { return /^W1/.test(k.tag); })[0], w2 = cOf('W2'), w3 = cOf('W3'), w4 = cOf('W4'), w5 = cOf('W5');
+    var cab = function (k) { return k ? k.cable : '—'; };
+    var DCR = '#dc2626', BAT = '#b45309', ACB = '#1d4ed8', GND = '#15803d';
+
+    // design basis (top left)
+    var basis = [
+      ['CODE', 'PEC 2017 Part 1 (edition adopted by the building official): Art. 6.90 PV, 2.40 OCPD, 2.50 grounding, 3.10 conductors'],
+      ['PV ARRAY', c.panels + ' × ' + c.panelW + ' Wp = ' + f(c.pvKwp, 2) + ' kWp on ' + mt.runCount + ' run(s): ' + mt.runs.join(' + ')],
+      ['MPPT / STRINGS', m.sets.length + ' PV input(s), balanced: ' + m.sets.join(' + ') + ' modules'],
+      ['PV DC DEVICES', E.vdcPvRating + ' V DC class (FDG: 400 / 600 / 1000 V); longest string Voc at ' + m.inp.site.tMin + ' °C = ' + f(E.stringVocCold, 0) + ' V'],
+      ['PV OCPD', E.dcSets + ' × CB-PV ' + E.dcPvBr + ' A 2P = Isc × 1.25 × 1.25 → next standard; SPD-DC Type 2 per input'],
+      ['CONDUCTORS', 'Cu; W1 ' + cab(w1) + (w3 ? '; W3 ' + cab(w3) : '') + (w2 ? '; W2 ' + cab(w2) : '') + ' (E-4)'],
+      ['BREAKING kA', 'AC ' + F.acSel + ' kA' + (F.gridSel ? ', service ' + F.gridSel + ' kA' : '') + (F.batSel ? ', battery ' + F.batSel + ' kA DC' : '') + ', PV ' + F.pvSel + ' kA DC' + (F.confirmed ? '' : ' (fault data assumed)')],
+      ['GROUNDING', 'G1 bonding 14 mm² bare Cu; G2 grounding electrode conductor ≥ ' + f(G.gec, 1) + ' mm² Cu to rod'],
+      ['MOUNTING', rr + ' rails per run' + (rr === 3 ? ' — HIGH WIND (mountain top / coastal)' : ' — standard') + '; ' + (2 * rr) + ' end clamps, ' + rr + ' lugs per run']
+    ];
+    var bx = 14, by = 26, bw = 226, bh = 259;
+    s += rc(bx, by, bw, bh, { w: 0.35 });
+    var bt = table(bx + 3, by + 3, [26, 130], ['ITEM', 'DESIGN BASIS (FROM THE QUOTATION AND E-4)'], basis.map(function (r) { return [{ t: r[0], b: 1 }, r[1]]; }), { fs: 1.8, rh: 4, hh: 4.4 });
+    s += bt.svg;
+    // legend
+    var lx = bx + bw - 61, ly = by + 4;
+    s += rc(lx, ly - 1, 60, 41, { w: 0.35 }) + tx(lx + 2, ly + 3, 'LEGEND', { s: 2.2, b: 1 });
+    [['PV DC string conductors (W1)', DCR, ''], ['Battery DC (W2)', BAT, ''], ['AC conductors (W3–W5)', ACB, ''], ['Bonding / grounding (G1, G2)', GND, ''], ['Below grade', GND, '1.2 0.9'], ['Utility service (by others)', GREY, '2 1']]
+      .forEach(function (r, i) { var yy = ly + 8 + i * 5; s += ln(lx + 3, yy, lx + 15, yy, { c: r[1], w: 0.9, d: r[2] || null }) + tx(lx + 18, yy + 0.7, r[0], { s: 1.75 }); });
+
+    /* ── view 1: system isometric ── */
+    var runs = (mt.runs && mt.runs.length ? mt.runs : [Math.max(1, c.panels)]).slice(0, 8);
+    var MW = 1.134, ML = 2.278, GAP = 0.02, ROWG = 0.45;
+    var tiltDeg = (m.roof && m.roof.planes && m.roof.planes[0] && isFinite(+m.roof.planes[0].tilt)) ? Math.min(30, Math.max(5, +m.roof.planes[0].tilt)) : 12;
+    var tl = tiltDeg * Math.PI / 180, ct = Math.cos(tl), st = Math.sin(tl);
+    var maxK = Math.max.apply(null, runs);
+    var nBat = Math.min(c.batQ || 0, 3), invN = Math.min(c.invQ || 1, 2);
+    var wallNeed = 0.4 + invN * 0.95 + (nBat ? nBat * 0.62 + 0.3 : 0) + 0.85 + (m.hyb ? 0.8 : 0) + 1.2;
+    var L = Math.max(wallNeed, maxK * (MW + GAP) + 1.6, 6.5), Sl = 0.6 + runs.length * (ML + ROWG) + 0.2, Hw = 3.0, D = Sl * ct, Hb = Hw + Sl * st;
+    var R = function (u, v, h) { return [u, D - v * ct, Hw + v * st + (h || 0)]; };
+    var rodX = Math.max(1, L - 1.6), rodY = D + 1.5;
+    var gnd = [[-0.3, -0.3, 0], [L + 1.2, -0.3, 0], [L + 1.2, D + 1.9, 0], [-0.3, D + 1.9, 0]];
+    var fitPts = gnd.concat([[0, 0, Hb + 0.2], [L, 0, Hb + 0.2], [L - 0.5, D + 1.5, -2.5], [L + 1.6, D - 0.55, Hw + 1]]);
+    var P = isoFit(fitPts, { x: bx + 45, y: by + bt.h + 9, w: bw - 90, h: bh - bt.h - 22 });
+    s += poly(gnd.map(P), { fill: '#f3f4f6', c: '#d1d5db', w: 0.3 });
+    s += poly([[L, D, 0], [L, 0, 0], [L, 0, Hb], [L, D, Hw]].map(P), { fill: '#e5e7eb', w: 0.45 });
+    s += poly([[0, D, 0], [L, D, 0], [L, D, Hw], [0, D, Hw]].map(P), { fill: '#f8fafc', w: 0.45 });
+    s += poly([R(0, 0), R(L, 0), R(L, Sl), R(0, Sl)].map(P), { fill: '#cbd5e1', w: 0.5 });
+    for (var u = 0.4; u < L; u += 0.4) s += ln(P(R(u, 0))[0], P(R(u, 0))[1], P(R(u, Sl))[0], P(R(u, Sl))[1], { w: 0.12, c: '#94a3b8' });
+    // runs: rails then modules
+    var railPos = []; for (var j = 0; j < rr; j++) railPos.push(ML * (2 * j + 1) / (2 * rr));
+    var firstRun = null, lastModC = null, railEnd = null;
+    runs.forEach(function (k, i) {
+      var v0 = 0.6 + i * (ML + ROWG), Lr = k * MW + (k - 1) * GAP, u0 = (L - Lr) / 2;
+      if (!firstRun) firstRun = { u0: u0, v0: v0, Lr: Lr };
+      railPos.forEach(function (vr) { var a = P(R(u0 - 0.14, v0 + vr, 0.06)), b = P(R(u0 + Lr + 0.14, v0 + vr, 0.06)); s += ln(a[0], a[1], b[0], b[1], { w: 0.6, c: '#475569' }); if (!railEnd && i === 0) railEnd = b; });
+      for (var n = 0; n < k; n++) {
+        var uu = u0 + n * (MW + GAP);
+        s += poly([R(uu, v0, 0.1), R(uu + MW, v0, 0.1), R(uu + MW, v0 + ML, 0.1), R(uu, v0 + ML, 0.1)].map(P), { fill: '#1e3a8a', op: 0.82, c: '#0f172a', w: 0.25 });
+        [1 / 3, 2 / 3].forEach(function (fr) { var a = P(R(uu + MW * fr, v0, 0.1)), b = P(R(uu + MW * fr, v0 + ML, 0.1)); s += ln(a[0], a[1], b[0], b[1], { w: 0.1, c: '#93c5fd' }); });
+        [0.25, 0.5, 0.75].forEach(function (fr) { var a = P(R(uu, v0 + ML * fr, 0.1)), b = P(R(uu + MW, v0 + ML * fr, 0.1)); s += ln(a[0], a[1], b[0], b[1], { w: 0.1, c: '#93c5fd' }); });
+      }
+      var lab = P(R(u0 - 0.35, v0 + ML / 2, 0.1)); s += tx(lab[0], lab[1], 'R' + (i + 1), { s: 1.6, b: 1, a: 'end', c: GREY });
+      if (i === runs.length - 1) lastModC = P(R(u0 + MW * 1.5, v0 + ML * 0.55, 0.1));
+    });
+    if (mt.runs.length > runs.length) { var nt = P(R(L / 2, Sl, 0.2)); s += tx(nt[0], nt[1] - 2, '+ ' + (mt.runs.length - runs.length) + ' more run(s) not drawn', { s: 1.7, a: 'middle', c: GREY, i: 1 }); }
+
+    // equipment on the front wall (y = D)
+    var Y = D, xs = 0.4, eq = {};
+    eq.inv = { x: xs, z: 0.95, w: 0.75, h: 1.0 };
+    eq.jb = { x: xs + 0.12, z: Hw - 0.9, w: 0.5, h: 0.5 };
+    xs += invN * 0.95;
+    if (nBat) { eq.bat = { x: xs, w: nBat * 0.62 - 0.07 }; eq.cbb = { x: xs + 0.1, z: 1.55, w: 0.36, h: 0.42 }; xs += nBat * 0.62 + 0.3; }
+    eq.acdb = { x: xs, z: 1.25, w: 0.55, h: 0.62 }; xs += 0.85;
+    if (m.hyb) { eq.ats = { x: xs, z: 1.25, w: 0.48, h: 0.62 }; xs += 0.8; }
+    eq.mdp = { x: xs, z: 1.1, w: 0.62, h: 0.82 };
+    eq.eb = { x: xs + 0.06, z: 0.35, w: 0.5, h: 0.08 };
+    var cen = function (e, dy) { return P([e.x + e.w / 2, Y + (dy || 0.2), e.z + e.h / 2]); };
+    var top = function (e, fx) { return [e.x + e.w * (fx == null ? 0.5 : fx), Y + 0.1, e.z + e.h]; };
+    for (var iv = 0; iv < invN; iv++) s += box3(P, eq.inv.x + iv * 0.95, Y, eq.inv.z, eq.inv.w, 0.24, eq.inv.h, { front: '#dbeafe', top: '#eff6ff', side: '#bfdbfe' });
+    s += box3(P, eq.jb.x, Y, eq.jb.z, eq.jb.w, 0.16, eq.jb.h, {});
+    if (nBat) for (var bi = 0; bi < nBat; bi++) s += box3(P, eq.bat.x + bi * 0.62, Y, 0, 0.55, 0.46, 1.05, { front: '#dcfce7', top: '#f0fdf4', side: '#bbf7d0' });
+    if (eq.cbb) s += box3(P, eq.cbb.x, Y, eq.cbb.z, eq.cbb.w, 0.14, eq.cbb.h, {});
+    s += box3(P, eq.acdb.x, Y, eq.acdb.z, eq.acdb.w, 0.16, eq.acdb.h, {});
+    if (eq.ats) s += box3(P, eq.ats.x, Y, eq.ats.z, eq.ats.w, 0.18, eq.ats.h, {});
+    s += box3(P, eq.mdp.x, Y, eq.mdp.z, eq.mdp.w, 0.16, eq.mdp.h, { front: '#f1f5f9' });
+    s += box3(P, eq.eb.x, Y, eq.eb.z, eq.eb.w, 0.05, eq.eb.h, { front: '#d97706', top: '#f59e0b', side: '#b45309' });
+    // meter on the right wall
+    var mY = D - 0.75;
+    if (!m.off) s += box3(P, L, mY, 1.45, 0.16, 0.36, 0.5, {});
+
+    // conductors
+    var fr = firstRun, ux = eq.jb.x + eq.jb.w / 2;
+    s += pl3(P, [R(fr.u0 + 0.3, fr.v0, 0.12), R(ux, 0.05, 0.08), [ux, Y + 0.08, Hw], [ux, Y + 0.08, eq.jb.z + eq.jb.h]], { c: DCR, w: 0.9 });
+    s += pl3(P, [[ux, Y + 0.1, eq.jb.z], [ux, Y + 0.12, eq.inv.z + eq.inv.h]], { c: DCR, w: 0.9 });
+    s += pl3(P, [R(fr.u0 - 0.14, fr.v0 + railPos[0], 0.06), R(0.15, 0.05, 0.05), [0.15, Y + 0.03, Hw], [0.15, Y + 0.03, eq.eb.z + 0.04], [eq.eb.x, Y + 0.03, eq.eb.z + 0.04]], { c: GND, w: 0.6 });
+    if (nBat) {
+      var bt0 = [eq.bat.x + 0.27, Y + 0.23, 1.05];
+      s += pl3(P, [bt0, [eq.bat.x + 0.27, Y + 0.08, 1.05], [eq.cbb.x + eq.cbb.w / 2, Y + 0.08, eq.cbb.z]], { c: BAT, w: 0.9 });
+      s += pl3(P, [[eq.cbb.x, Y + 0.08, eq.cbb.z + eq.cbb.h / 2], [eq.inv.x + eq.inv.w, Y + 0.12, eq.cbb.z + eq.cbb.h / 2]], { c: BAT, w: 0.9 });
+    }
+    var zAc = 2.45, invTop = [eq.inv.x + eq.inv.w * 0.75, Y + 0.12, eq.inv.z + eq.inv.h];
+    var acdbTop = top(eq.acdb), downTo = eq.ats ? eq.ats : eq.mdp;
+    s += pl3(P, [invTop, [invTop[0], Y + 0.1, zAc], [acdbTop[0], Y + 0.1, zAc], acdbTop], { c: ACB, w: 0.9 });
+    s += pl3(P, [top(eq.acdb, 0.8), [eq.acdb.x + eq.acdb.w * 0.8, Y + 0.1, zAc - 0.15], [downTo.x + downTo.w * 0.3, Y + 0.1, zAc - 0.15], top(downTo, 0.3)], { c: ACB, w: 0.9 });
+    if (eq.ats) s += pl3(P, [top(eq.ats, 0.7), [eq.ats.x + eq.ats.w * 0.7, Y + 0.1, zAc - 0.3], [eq.mdp.x + eq.mdp.w * 0.3, Y + 0.1, zAc - 0.3], top(eq.mdp, 0.3)], { c: ACB, w: 0.9 });
+    var w4pt = null;
+    if (!m.off) {
+      var to4 = eq.ats ? top(eq.ats, 0.5) : top(eq.mdp, 0.6);
+      var pathW4 = [[L + 0.08, mY + 0.18, 1.95], [L + 0.05, mY + 0.18, zAc + 0.1], [L + 0.05, Y + 0.05, zAc + 0.1], [to4[0], Y + 0.05, zAc + 0.1], to4];
+      s += pl3(P, pathW4, { c: ACB, w: 0.9 });
+      w4pt = P([L + 0.05, (mY + Y) / 2, zAc + 0.1]);
+      s += pl3(P, [[L + 0.1, mY + 0.18, 1.95], [L + 0.1, mY + 0.18, Hw + 0.9], [L + 1.6, mY + 0.18, Hw + 0.9]], { c: GREY, w: 0.6, d: '2 1' });
+      var se = P([L + 1.6, mY + 0.18, Hw + 0.9]); s += tx(se[0] + 1, se[1] + 0.6, 'FROM UTILITY', { s: 1.6, b: 1, c: GREY });
+    }
+    // G2: earth bar → rod
+    var ebc = [eq.eb.x + eq.eb.w / 2, Y + 0.05, eq.eb.z];
+    rodX = ebc[0]; rodY = D + 1.3;
+    s += pl3(P, [ebc, [ebc[0], Y + 0.05, 0.02], [rodX, rodY, 0.02]], { c: GND, w: 0.6 });
+    s += pl3(P, [[rodX, rodY, 0], [rodX, rodY, -2.4]], { c: GND, w: 0.6, d: '1.2 0.9' }) + pl3(P, [[rodX, rodY, -0.05], [rodX, rodY, -2.4]], { c: BAT, w: 1.1, d: '1.2 0.9' });
+    var rh0 = P([rodX, rodY, 0]); s += circ(rh0[0], rh0[1], 0.9, { fill: '#f59e0b', w: 0.3 });
+
+    // callouts
+    var co = [];
+    co.push({ p: lastModC, t: 'PV MODULES', d: c.panels + ' × ' + c.panelW + ' Wp on ' + mt.runCount + ' run(s): ' + mt.runs.join(' + ') });
+    if (railEnd) co.push({ p: railEnd, t: 'MOUNTING RAILS', d: rr + ' per run' + (rr === 3 ? ' (high wind)' : '') + ' · ' + mt.rails + ' × 2.4 m · detail 2' });
+    co.push({ p: P(R(ux, 0.05, 0.08)), t: 'W1 PV STRINGS', d: m.sets.length + ' string(s) · ' + cab(w1) + ' in UV-rated conduit' });
+    co.push({ p: P([0.15, Y + 0.03, Hw * 0.55]), t: 'G1 BONDING', d: '14 mm² bare Cu: rails (' + mt.lugs + ' lugs), frames, boxes → earth bar', side: 'L' });
+    co.push({ p: cen(eq.jb, 0.16), t: 'JB-1 PV DC BOX', d: E.dcSets + ' × CB-PV ' + E.dcPvBr + ' A + SPD-DC · ' + E.vdcPvRating + ' V DC · ' + F.pvSel + ' kA' });
+    co.push({ p: cen(eq.inv, 0.24), t: 'INV-1' + (c.invQ > 1 ? ' (× ' + c.invQ + ')' : ''), d: (c.sInvKw || '') + ' kW ' + (c.invType || '') });
+    if (nBat) {
+      co.push({ p: P([eq.bat.x + 0.3, Y + 0.46, 0.55]), t: 'BATTERY BANK', d: c.batQ + ' × ' + c.V_DC_BAT + ' V · W2 ' + cab(w2) });
+      co.push({ p: cen(eq.cbb, 0.14), t: 'CB-BAT', d: E.dcBatMain + ' A 2P ' + c.V_DC_BAT + ' V DC · ' + (F.batSel ? F.batSel + ' kA' : 'kA INPUT') });
+    }
+    co.push({ p: cen(eq.acdb, 0.16), t: 'ACDB (INVERTER AC)', d: q.acBreakers + ' × ' + E.acBr + ' A · ' + F.acSel + ' kA + SPD-AC · W3 ' + cab(w3) });
+    if (eq.ats) co.push({ p: cen(eq.ats, 0.18), side: 'R', t: 'ATS-1', d: E.gridIso + ' A · ' + F.acSel + ' kA · W5 ' + cab(w5) + ' to MDP' });
+    co.push({ p: cen(eq.mdp, 0.16), side: 'R', t: 'MDP', d: 'Main distribution panel (existing / by others) — verify' });
+    if (!m.off) co.push({ p: w4pt, t: 'W4 UTILITY SERVICE', d: cab(w4) + ' · kWh meter · CB-GRID ' + (F.gridSel ? F.gridSel + ' kA' : '') + ' by others' });
+    co.push({ p: P([ebc[0], Y + 0.05, 0.15]), side: 'R', t: 'G2 GROUNDING ELECTRODE COND.', d: '≥ ' + f(G.gec, 1) + ' mm² Cu (BOM 14 mm² bare Cu) · earth bar' });
+    co.push({ p: P([rodX, rodY, -1.2]), side: 'R', t: 'GROUND ROD', d: 'Cu-clad 2.5 m × 5/8" with clamp (BOM)' });
+    s += callouts(co.filter(function (k) { return k.p; }), bx + 3, bx + bw - 3 - 40, 40, by + bt.h + 12, by + bh - 12);
+    s += viewTitle(bx + 4, by + bh - 4, '1', 'SYSTEM ISOMETRIC', 'NTS · roof tilt ' + f(tiltDeg, 0) + '° illustrative · ' + (m.hyb ? 'hybrid' : m.gt ? 'grid-tie' : 'off-grid') + ' topology per E-3');
+
+    /* ── view 2: mounting detail ── */
+    var dx = 246, dy = 26, dw = 84, dh = 112;
+    s += rc(dx, dy, dw, dh, { w: 0.35 });
+    var g = 0.02, rx0 = -0.16, rx1 = 2.75;
+    var dpts = [[-0.45, -0.25, 0], [2.95, -0.25, 0], [2.95, ML + 0.25, 0], [-0.45, ML + 0.25, 0], [-0.45, -0.25, 0.25], [2.95, ML + 0.25, 0.25]];
+    var Q = isoFit(dpts, { x: dx + 4, y: dy + 5, w: dw - 8, h: dh - 22 });
+    s += poly([[-0.45, -0.25, 0], [2.95, -0.25, 0], [2.95, ML + 0.25, 0], [-0.45, ML + 0.25, 0]].map(Q), { fill: '#e2e8f0', w: 0.35 });
+    for (var cu = -0.35; cu < 2.95; cu += 0.18) { var a1 = Q([cu, -0.25, 0]), b1 = Q([cu, ML + 0.25, 0]); s += ln(a1[0], a1[1], b1[0], b1[1], { w: 0.1, c: '#94a3b8' }); }
+    var dRail = railPos, lfX = [0.25, 1.4, 2.5];
+    dRail.forEach(function (yr) { lfX.forEach(function (xx) { s += box3(Q, xx, yr - 0.03, 0, 0.06, 0.06, 0.07, { front: '#9ca3af', top: '#d1d5db', side: '#6b7280', w: 0.2 }); }); });
+    dRail.forEach(function (yr) { s += box3(Q, rx0, yr - 0.02, 0.07, rx1 - rx0, 0.04, 0.04, { front: '#cbd5e1', top: '#e5e7eb', side: '#94a3b8', w: 0.2 }); s += box3(Q, 2.25, yr - 0.03, 0.065, 0.16, 0.06, 0.05, { front: '#64748b', top: '#94a3b8', side: '#475569', w: 0.2 }); });
+    [0, MW + g].forEach(function (x0) { s += box3(Q, x0, 0, 0.11, MW, ML, 0.035, { top: '#1e3a8a', front: '#334155', side: '#1e293b', op: 0.62, w: 0.25 }); });
+    dRail.forEach(function (yr) {
+      s += box3(Q, -0.05, yr - 0.03, 0.11, 0.05, 0.06, 0.06, { front: '#475569', top: '#64748b', side: '#334155', w: 0.2 });
+      s += box3(Q, MW - 0.01, yr - 0.03, 0.145, g + 0.02, 0.06, 0.02, { front: '#475569', top: '#64748b', side: '#334155', w: 0.2 });
+      var le = Q([rx0, yr, 0.09]); s += circ(le[0], le[1], 0.55, { fill: '#f59e0b', w: 0.25 });
+    });
+    s += pl3(Q, [[rx0, dRail[0], 0.09], [rx0 - 0.15, dRail[0] + 0.25, 0.02], [rx0 - 0.15, dRail[dRail.length - 1], 0.02], [rx0, dRail[dRail.length - 1], 0.09]], { c: GND, w: 0.5 });
+    var bal = [[1, Q([MW * 0.5, ML * 0.45, 0.15]), 'PV module (portrait), frame bonded through listed clamps'],
+      [2, Q([2.7, dRail[dRail.length - 1], 0.11]), rr + ' aluminium rails per run' + (rr === 3 ? ' — high wind' : '')],
+      [3, Q([2.53, dRail[0] + 0.03, 0.03]), 'L-foot / roof hook with EPDM, fixed to purlin'],
+      [4, Q([MW + 0.01, dRail[0], 0.165]), 'Mid clamp between adjacent modules'],
+      [5, Q([-0.03, dRail[dRail.length - 1], 0.17]), 'End clamp, 2 per rail per run'],
+      [6, Q([2.33, dRail[0], 0.115]), 'Splice kit at rail joints'],
+      [7, Q([rx0, dRail[0], 0.09]), 'Grounding lug per rail + G1 bonding jumper']];
+    var bpos = [[dx + 10, dy + 10], [dx + dw - 8, dy + 12], [dx + dw - 8, dy + 50], [dx + 40, dy + 12], [dx + 8, dy + 46], [dx + dw - 10, dy + 76], [dx + 8, dy + 72]];
+    bal.forEach(function (b, i) { var bp = bpos[i]; s += ln(bp[0], bp[1], b[1][0], b[1][1], { w: 0.3 }) + '<circle cx="' + b[1][0] + '" cy="' + b[1][1] + '" r="0.6" fill="' + INK + '"/>' + circ(bp[0], bp[1], 2.3, { w: 0.4 }) + tx(bp[0], bp[1] + 0.8, String(b[0]), { s: 2.1, b: 1, a: 'middle' }); });
+    s += viewTitle(dx + 3, dy + dh - 4, '2', 'MOUNTING DETAIL — ' + rr + ' RAILS', 'NTS · one run end shown');
+    var ky = dy + dh + 3;
+    var kt = table(dx, ky, [8, 76], ['NO.', 'COMPONENT (DETAIL 2)'], bal.map(function (b) { return [{ t: String(b[0]), b: 1 }, b[2]]; }), { fs: 1.75, rh: 3.7, hh: 4 });
+    s += kt.svg; ky += kt.h + 4;
+    s += tx(dx, ky, 'QUANTITIES PER RUN OF k MODULES', { s: 2.1, b: 1 }); ky += 1.5;
+    var qrow = [['Rails 2.4 m', rr + ' × ⌈k/2⌉', String(mt.rails)], ['L-feet', '3 per rail', String(mt.lFeet)], ['Mid clamps', rr + ' × (k − 1)', String(mt.midClamps)],
+      ['End clamps', String(2 * rr), String(mt.endClamps)], ['Splice kits', rr + ' × (⌈k/2⌉ − 1)', String(mt.splices)], ['Grounding lugs', String(rr), String(mt.lugs)]];
+    var qt = table(dx, ky, [26, 32, 26], ['ITEM', 'PER RUN', 'PROJECT (BOM)'], qrow, { fs: 1.75, rh: 3.7, hh: 4 });
+    s += qt.svg; ky += qt.h + 5;
+    s += tx(dx, ky, 'NOTES', { s: 2.1, b: 1 }); ky += 3.6;
+    ['Use 3 rails per run on windy sites (mountain top, near the sea). Rail span, L-foot spacing and roof fixing per the mounting manufacturer and a structural check of the roof.',
+      'Bond every rail of every run (one lug per rail) to G1; keep DC string + and − together in UV-rated conduit and label PV DC boxes and conduits per PEC Art. 6.90.',
+      'Diagrammatic only: conduit sizes, routes and equipment positions are fixed on site; ratings and sizes are on E-3 and E-4.']
+      .forEach(function (nt, i) { wrapW((i + 1) + '. ' + nt, 84, 1.7).forEach(function (l, li) { if (ky < 284) s += tx(dx + (li ? 3 : 0), ky, l, { s: 1.7 }); ky += 2.6; }); ky += 0.5; });
+    return s;
+  }
+
   /* ── registry + document ────────────────────────────────────── */
-  var VERSION = 'v1.0.0';
+  var VERSION = 'v1.3.1';
   var SHEET_SCALE = { S1: 'NTS' };
   var SHEETS = [
     { no: 'E-0', title: 'Cover sheet, project data and sheet index', draw: sheetE0 },
@@ -823,7 +1102,8 @@
     { no: 'E-2', title: 'PV string wiring diagram and string calculation', draw: sheetE2 },
     { no: 'E-3', title: 'Single-line diagram', draw: sheetE3 },
     { no: 'E-4', title: 'Schedules and calculations', draw: sheetE4 },
-    { no: 'S-1', title: 'PV array layout, stringing and mounting', draw: sheetS1, scaleKey: 'S1' }
+    { no: 'S-1', title: 'PV array layout, stringing and mounting', draw: sheetS1, scaleKey: 'S1' },
+    { no: 'S-2', title: 'System isometric and mounting detail', draw: sheetS2 }
   ];
 
   function sheetSvg(m, sheet, idx, total) {
@@ -842,13 +1122,65 @@
     return '<aside id="drawer"><h2>Design inputs</h2><p class="hint">Saved on this device and used by every sheet. Leave blank when unknown — the sheet shows INPUT REQUIRED instead of guessing.</p>'
       + '<h3>Project</h3>' + fld('project', 'address', 'Site address', '', 'text') + fld('project', 'preparedBy', 'Designed by', '', 'text') + fld('project', 'checkedBy', 'Checked by', '', 'text')
       + '<h3>PV module (STC datasheet)</h3>' + fld('module', 'model', 'Model', '', 'text') + fld('module', 'voc', 'Voc', 'V') + fld('module', 'vmp', 'Vmp', 'V') + fld('module', 'isc', 'Isc', 'A') + fld('module', 'imp', 'Imp', 'A · blank = Pmax ÷ Vmp')
-      + fld('module', 'bVoc', 'Temp. coeff. Voc', '%/°C') + fld('module', 'gVmp', 'Temp. coeff. Vmp', '%/°C · use Pmax coeff. if not given') + fld('module', 'confirmed', 'Values checked against the purchased module datasheet', '', 'check')
+      + fld('module', 'bVoc', 'Temp. coeff. Voc', '%/°C') + fld('module', 'gVmp', 'Temp. coeff. Vmp', '%/°C · use Pmax coeff. if not given') + fld('module', 'maxFuse', 'Max series fuse rating', 'A') + fld('module', 'confirmed', 'Values checked against the purchased module datasheet', '', 'check')
       + '<h3>Inverter DC input (datasheet)</h3>' + fld('inverter', 'model', 'Model', '', 'text') + fld('inverter', 'vdcMax', 'Max DC input voltage', 'V') + fld('inverter', 'mpptMin', 'MPPT range min', 'V') + fld('inverter', 'mpptMax', 'MPPT range max', 'V') + fld('inverter', 'iscMax', 'Max input Isc per MPPT', 'A') + fld('inverter', 'confirmed', 'Values checked against the inverter datasheet', '', 'check')
       + '<h3>Site temperatures</h3>' + fld('site', 'tMin', 'Lowest ambient', '°C') + fld('site', 'tCellMax', 'Highest cell temperature', '°C') + fld('site', 'confirmed', 'Confirmed for this site', '', 'check')
       + '<h3>Cable runs (one way)</h3>' + fld('runs', 'pv', 'PV strings → inverter', 'm') + fld('runs', 'bat', 'Battery → inverter', 'm') + fld('runs', 'inv', 'Inverter → ATS / MDP', 'm') + fld('runs', 'grid', 'Utility service → ATS / MDP', 'm') + fld('runs', 'mdp', 'ATS → MDP', 'm') + fld('runs', 'measured', 'Lengths measured on site', '', 'check')
       + '<h3>Voltage-drop limits</h3>' + fld('vd', 'dc', 'DC circuits', '%') + fld('vd', 'ac', 'AC circuits', '%')
-      + '<h3>Conductor sizes (mm², blank = TBS by EE)</h3>' + fld('sizes', 'pv', 'W1 PV strings', 'BOM quotes 6 mm² PV wire') + fld('sizes', 'bat', 'W2 Battery') + fld('sizes', 'inv', 'W3 Inverter AC') + fld('sizes', 'grid', 'W4 Utility') + fld('sizes', 'mdp', 'W5 ATS → MDP')
+      + '<h3>Conductor conditions</h3>' + fld('cond', 'ambRoof', 'Ambient, roof / outdoor runs', '°C') + fld('cond', 'ambIn', 'Ambient, indoor runs', '°C') + fld('cond', 'pvShared', 'PV strings share one raceway', '', 'check') + fld('cond', 'confirmed', 'Conditions confirmed for this site', '', 'check')
+      + '<h3>Fault current</h3>' + fld('fault', 'kva', 'Utility transformer', 'kVA') + fld('fault', 'z', 'Transformer impedance', '% Z') + fld('fault', 'batKa', 'Battery short-circuit current per string', 'kA · datasheet') + fld('fault', 'confirmed', 'Values confirmed (utility / datasheet)', '', 'check')
+      + '<h3>Conductor sizes (mm², blank = auto-selected per PEC tables)</h3>' + fld('sizes', 'pv', 'W1 PV strings', 'BOM quotes 6 mm² PV wire') + fld('sizes', 'bat', 'W2 Battery') + fld('sizes', 'inv', 'W3 Inverter AC') + fld('sizes', 'grid', 'W4 Utility') + fld('sizes', 'mdp', 'W5 ATS → MDP')
       + '<div class="btns"><button id="apply">Apply and redraw</button><button id="reset" class="s">Reset to defaults</button></div></aside>';
+  }
+
+
+  /* A3 PDF file written in the page itself (no print dialog): each sheet is rendered to a 200 dpi JPEG
+     and placed on an A3 landscape page. Used where the print path cannot select A3 (Android app shells
+     before 3.11) and offered as a direct download everywhere. Inserted into the plan-set page as source. */
+  function planSetA3Pdf(btn) {
+    var DPI = 200, PW = Math.round(420 / 25.4 * DPI), PH = Math.round(297 / 25.4 * DPI);
+    var svgs = [].slice.call(document.querySelectorAll('.sheet svg')), jpgs = [], i = 0, label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; }
+    function done(err) { if (btn) { btn.disabled = false; btn.textContent = label; } if (err) alert('Could not make the PDF: ' + err); }
+    function pdf() {
+      var pw = '1190.55', ph = '841.89', obj = [], kids = [];
+      jpgs.forEach(function (d, k) {
+        var im = 3 + 3 * k, ct = im + 1, pg = im + 2, cs = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /Im0 Do Q';
+        obj[im] = '<< /Type /XObject /Subtype /Image /Width ' + PW + ' /Height ' + PH + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + d.length + ' >>\nstream\n' + d + '\nendstream';
+        obj[ct] = '<< /Length ' + cs.length + ' >>\nstream\n' + cs + '\nendstream';
+        obj[pg] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + pw + ' ' + ph + '] /Resources << /XObject << /Im0 ' + im + ' 0 R >> >> /Contents ' + ct + ' 0 R >>';
+        kids.push(pg + ' 0 R');
+      });
+      obj[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+      obj[2] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + kids.length + ' >>';
+      var out = '%PDF-1.4\n%âãÏÓ\n', off = [];
+      for (var n = 1; n < obj.length; n++) { off[n] = out.length; out += n + ' 0 obj\n' + obj[n] + '\nendobj\n'; }
+      var xr = out.length, x = 'xref\n0 ' + obj.length + '\n0000000000 65535 f \n';
+      for (n = 1; n < obj.length; n++) x += ('000000000' + off[n]).slice(-10) + ' 00000 n \n';
+      out += x + 'trailer\n<< /Size ' + obj.length + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
+      var b = new Uint8Array(out.length); for (n = 0; n < out.length; n++) b[n] = out.charCodeAt(n) & 255;
+      return b;
+    }
+    function save() {
+      var blob = new Blob([pdf()], { type: 'application/pdf' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = (document.title || 'Electrical plan set').replace(/[\\/:*?"<>|]+/g, '-') + ' (A3).pdf';
+      document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); }, 1000); done();
+    }
+    function next() {
+      if (i >= svgs.length) return save();
+      if (btn) btn.textContent = 'Preparing PDF ' + (i + 1) + '/' + svgs.length + '…';
+      var c0 = svgs[i++].cloneNode(true); c0.setAttribute('width', PW); c0.setAttribute('height', PH);
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = PW; c.height = PH;
+        var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, PW, PH); g.drawImage(img, 0, 0, PW, PH);
+        var u = c.toDataURL('image/jpeg', 0.9); jpgs.push(atob(u.slice(u.indexOf(',') + 1))); c.width = c.height = 0;
+        setTimeout(next, 0);
+      };
+      img.onerror = function () { done('sheet ' + i + ' could not be rendered'); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c0));
+    }
+    try { next(); } catch (e) { done(e.message); }
   }
 
   function build(cfg, opts) {
@@ -857,7 +1189,7 @@
     var sheets = SHEETS.map(function (sh, i) { return sheetSvg(m, sh, i + 1, total); }).join('\n');
     var chip = function (k, l) { return '<span class="chip" style="border-color:' + statusColour(k) + ';color:' + statusColour(k) + '">' + m.counts[k] + ' ' + l + '</span>'; };
     var checksHtml = m.checks.map(function (k, i) { return '<li><b style="color:' + statusColour(k.status) + '">' + statusText(k.status) + '</b> ' + esc(k.text) + ' <i>(' + esc(k.ref) + ')</i></li>'; }).join('');
-    var html = '<!doctype html><html><head><meta charset="utf-8"><title>Electrical plan set — ' + esc(m.c.clientName) + '</title><meta name="viewport" content="width=device-width,initial-scale=1">'
+    var html = '<!doctype html><html><head><meta charset="utf-8"><meta name="fdg-print-size" content="A3L"><title>Electrical plan set — ' + esc(m.c.clientName) + '</title><meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<style>@page{size:420mm 297mm;margin:0}html,body{margin:0;background:#cbd5e1;font-family:Arial,Helvetica,sans-serif}'
       + '.toolbar{position:sticky;top:0;z-index:10;background:#1e293b;color:#fff;padding:9px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
       + '.toolbar h1{font-size:14px;margin:0 6px 0 0;font-weight:600}.toolbar .sp{flex:1}.st{background:#fef2f2;color:#b91c1c;border:1px solid #b91c1c;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:700}'
@@ -873,14 +1205,17 @@
       + '@media print{html,body{background:#fff}.toolbar,#drawer,#checks{display:none!important}.sheet{margin:0;box-shadow:none;zoom:1!important}}</style></head><body>'
       + '<div class="toolbar"><h1>Electrical plan set · A3 · ' + total + ' sheets</h1><span class="st">' + STATUS_1 + ' — ' + STATUS_2 + '</span>'
       + chip('pass', 'pass') + chip('review', 'review') + chip('input', 'input req.') + '<span class="sp"></span>'
-      + '<button class="s" id="tglChecks">☑ Checks</button><button class="s" id="tglInputs">⚙ Design inputs</button><button id="print">🖨 Print / Save PDF (A3)</button><button class="s" id="close">✕ Close</button></div>'
+      + '<button class="s" id="tglChecks">☑ Checks</button><button class="s" id="tglInputs">⚙ Design inputs</button><button id="print">🖨 Print / Save PDF (A3)</button><button class="s" id="pdfA3">⬇ A3 PDF file</button><button class="s" id="close">✕ Close</button></div>'
       + '<ol id="checks">' + checksHtml + '</ol>'
       + inputsForm(m.inp)
       + sheets
       + '<script>(function(){var STORE=' + JSON.stringify(STORE) + ',DEF=' + JSON.stringify(DEFAULTS) + ';'
       + 'function fit(){var w=Math.max(320,document.documentElement.clientWidth-24),full=420*96/25.4,z=Math.min(1,w/full);[].forEach.call(document.querySelectorAll(".sheet"),function(s){s.style.zoom=z;});}'
       + 'window.addEventListener("resize",fit);window.addEventListener("beforeprint",function(){[].forEach.call(document.querySelectorAll(".sheet"),function(s){s.style.zoom=1;});});window.addEventListener("afterprint",fit);fit();'
-      + 'var $=function(i){return document.getElementById(i);};$("print").onclick=function(){window.print();};$("close").onclick=function(){window.close();};'
+      + planSetA3Pdf.toString() + ';var $=function(i){return document.getElementById(i);};'
+      // Android shells before 3.11 force every print to A4: save the A3 PDF file instead of printing there
+      + '$("print").onclick=function(){var B=window.FDGAndroid;if(B&&!B.printAs){planSetA3Pdf($("print"));return;}window.print();};$("pdfA3").onclick=function(){planSetA3Pdf($("pdfA3"));};'
+      + '$("close").onclick=function(){window.close();};'
       + '$("tglInputs").onclick=function(){$("drawer").classList.toggle("open");};$("tglChecks").onclick=function(){$("checks").classList.toggle("open");};'
       + 'function redraw(){try{if(window.opener&&window.opener.FDGPlanSet){window.opener.FDGPlanSet.render(window);return;}}catch(e){}alert("Saved. Reopen the plan set from the quotation to redraw.");}'
       + '$("apply").onclick=function(){var o={};try{o=JSON.parse(localStorage.getItem(STORE)||"{}")||{};}catch(e){o={};}Object.keys(DEF).forEach(function(g){o[g]=o[g]||{};});'
@@ -903,6 +1238,6 @@
     render();
   }
 
-  window.FDGPlanSet = { version: '1.0.0', build: build, model: model, open: open, render: render, sheets: SHEETS, loadInputs: loadInputs, saveInputs: saveInputs, DEFAULTS: DEFAULTS,
+  window.FDGPlanSet = { version: '1.3.1', build: build, model: model, open: open, render: render, sheets: SHEETS, loadInputs: loadInputs, saveInputs: saveInputs, DEFAULTS: DEFAULTS,
     STATUS: STATUS_1 + ' — ' + STATUS_2 };
 })();

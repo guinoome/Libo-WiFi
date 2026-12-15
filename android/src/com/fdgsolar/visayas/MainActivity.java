@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
     // JS injected into every page: routes print and downloads to the native bridge.
     static final String SHIM =
         "(function(){var B=window.FDGAndroid;if(!B||window.__fdgShim)return;window.__fdgShim=1;" +
-        "window.print=function(){B.print();};" +
+        "window.print=function(){var m=document.querySelector('meta[name=fdg-print-size]');if(m&&B.printAs){B.printAs(m.content);}else{B.print();}};" +
         "var rv=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=function(u){setTimeout(function(){rv(u);},60000);};" +
         "function save(href,name){if(!href)return;name=name||'download';" +
         " fetch(href).then(function(r){return r.blob();}).then(function(b){var f=new FileReader();" +
@@ -473,13 +473,19 @@ public class MainActivity extends Activity {
 
     // ---------- print + save ----------
 
-    void print(WebView w) {
+    void print(WebView w) { print(w, "A4"); }
+
+    // media: "A4" (portrait documents, default) or "A3L" (A3 landscape — the electrical plan set)
+    void print(WebView w, String media) {
         PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
         String name = w.getTitle();
         if (name == null || name.trim().isEmpty() || name.startsWith("http") || name.equals("about:blank")) name = "FDG Solar";
         name = name.replaceAll("[\\\\/:*?\"<>|]", "-");
         PrintDocumentAdapter a = w.createPrintDocumentAdapter(name);
-        pm.print(name, a, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());
+        PrintAttributes.Builder b = new PrintAttributes.Builder();
+        if ("A3L".equals(media)) b.setMediaSize(PrintAttributes.MediaSize.ISO_A3.asLandscape()).setMinMargins(PrintAttributes.Margins.NO_MARGINS);
+        else b.setMediaSize(PrintAttributes.MediaSize.ISO_A4);
+        pm.print(name, a, b.build());
     }
 
     void toast(final String msg) {
@@ -516,6 +522,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void print() {
             ui.post(new Runnable() { @Override public void run() { MainActivity.this.print(owner); } });
+        }
+
+        @JavascriptInterface
+        public void printAs(final String media) {
+            ui.post(new Runnable() { @Override public void run() { MainActivity.this.print(owner, media); } });
         }
 
         @JavascriptInterface
